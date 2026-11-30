@@ -273,7 +273,7 @@ const Wake={wl:null,vid:false,want:false,
 };
 function paintWake(){const e=$("#wk");if(e)e.innerHTML='<span class="dot '+(Wake.ok()?"on":"")+'"></span>'+(Wake.ok()?"Écran allumé":"Écran non verrouillé ?")}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Wake.want)Wake.on()});
-document.addEventListener("pointerdown",()=>{if(Wake.want&&!Wake.ok())Wake.on()},{passive:true});
+document.addEventListener("pointerdown",()=>{if(Wake.want&&!Wake.ok())Wake.on();goFull()},{passive:true});document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setTimeout(goFull,300)});
 setInterval(()=>{if(Wake.want&&!Wake.ok())Wake.on()},20000);
 function goFull(){try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
 
