@@ -322,7 +322,7 @@ function tripsView(){
  const ids=Object.keys(M.trips).filter(id=>{const t=M.trips[id];return t.r===S.route&&t.st.length&&sv.has(t.s)}).sort((a,b)=>M.trips[a].st[0][2]-M.trips[b].st[0][2]);
  const n=nowSec();let nextIdx=ids.findIndex(id=>M.trips[id].st[M.trips[id].st.length-1][1]>=n);
  app.innerHTML=topbar(`<span class="badge" style="background:${routeColor(M,S.route)};color:${routeText(M,S.route)}">${H(r.s)}</span> ${H(r.l)}`,ymdDash(S.date),true)+
- `<div class="scroll list">${ids.map((id,i)=>{const t=M.trips[id];return `<div class="it" data-t="${H(id)}" ${i===nextIdx?'id="nx"':""}><b style="font-size:1.25em;font-variant-numeric:tabular-nums">${fmt(t.st[0][2])}</b><div class="m"><b>${H(tripLabel(M,t))}</b><span>${H(t.h||"")} · ${t.st.length} arrêts · arrivée ${fmt(t.st[t.st.length-1][1])}</span></div>${i===nextIdx?'<span class="chip sel">prochaine</span>':""}</div>`}).join("")}</div>`;
+ `<div class="scroll list">${ids.map((id,i)=>{const t=M.trips[id];return `<div class="it" data-t="${H(id)}" ${i===nextIdx?'id="nx"':""}><b style="font-size:1.25em;font-variant-numeric:tabular-nums">${fmt(t.st[0][2])}</b><div class="m"><b>${H(tripLabel(M,t))}</b><span>course ${H(courseOf(id,t))} · ${H(t.h||"")} · ${t.st.length} arrêts · arrivée ${fmt(t.st[t.st.length-1][1])}</span></div>${i===nextIdx?'<span class="chip sel">prochaine</span>':""}</div>`}).join("")}</div>`;
  const e=$("#nx");if(e)e.scrollIntoView({block:"center"});
 }
 
@@ -332,7 +332,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="12 déc. 2026 · v3";
+const APP_VER="12 déc. 2026 · v4";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
