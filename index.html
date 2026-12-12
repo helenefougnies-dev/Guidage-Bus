@@ -332,7 +332,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="12 déc. 2026 · v4";
+const APP_VER="12 déc. 2026 · v5";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -410,7 +410,7 @@ function stopSheet(i){
  ${S.passed[i]!=null?'<button data-x="clear">Effacer le pointage de cet arrêt</button>':""}
  <button data-x="close">Fermer</button>`);
  m.addEventListener("click",e=>{const x=e.target.closest("[data-x]")?.dataset.x;if(!x)return;
-  if(x==="skip"){if(S.skip[s[0]])delete S.skip[s[0]];else S.skip[s[0]]=1;ss("bt_skip",S.skip);buildRoute();if(S.gps&&S.pos&&navigator.onLine!==false)reroute("recalcul")}
+  if(x==="skip"){if(S.skip[s[0]])delete S.skip[s[0]];else S.skip[s[0]]=1;ss("bt_skip",S.skip);buildRoute();if(S.gps&&S.pos&&navigator.onLine!==false&&!S.trace)reroute("recalcul")}
   else if(x==="clear"){delete S.passed[i]}
   m.remove();saveSession();render()});
 }
@@ -690,14 +690,26 @@ let TR=null;const TRC={};
 async function loadTraces(){try{const r=await fetch("traces.json");if(!r.ok)return;const j=await r.json();if(j&&j.t&&j.p){TR=j;if(S.view==="trip"&&S.tripId){buildRoute();updateMap()}}}catch(e){}}
 function traceOf(id){if(!TR)return null;const k=TR.t[id];if(k==null)return null;if(!TRC[k]){const p=dec6(TR.p[k]);if(p.length<2)return null;const d=densify(p,12);TRC[k]={pts:d,man:manFromTrack(d)}}return TRC[k]}
 async function approach(){const t=M.trips[S.tripId],P=S.pos;if(!t||!P||S.rrBusy||!S.trace)return;const id=S.tripId;S.rrBusy=true;S.rrAt=Date.now();
- try{const R=await osrmChain([[P.la,P.lo],S.trace[0]],(P.sp||0)>2?S.hd:null);
+ try{const R=await valChain([[P.la,P.lo],S.trace[0]],(P.sp||0)>2?S.hd:null);
   if(S.tripId!==id||S.view!=="trip")return;
   S.route=mkRoute(R.pts,R.man,"départ");S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={};S.vOff=false;S.apprDone=1;updateMap();say("Itinéraire vers le départ calculé",true)}
  catch(e){S.rrErr=e.message}
  finally{S.rrBusy=false}}
+/* Déviation (travaux…) : itinéraire camion calculé depuis la position, le tracé lui-même n'est jamais modifié */
+async function detour(){const t=M.trips[S.tripId],P=S.pos;if(!t||!P||S.rrBusy||!S.trace)return;
+ const id=S.tripId,tr=S.trace,cum=S.traceRoute.cum,i0=Math.max(0,Math.min(S.trI||0,tr.length-1));
+ let j=i0;while(j<tr.length-1&&cum[j]-cum[i0]<1500)j++;
+ let tg=tr[j];const nx=t.st.slice(curIdx(t)).find(x=>!S.skip[x[0]]),ll=nx&&stopLL(nx[0]);
+ if(ll){let js=i0,b=1e9;for(let i=i0;i<tr.length;i++){const d=dist(ll[0],ll[1],tr[i][0],tr[i][1]);if(d<b){b=d;js=i}}if(js<=j)tg=ll}
+ S.rrBusy=true;S.rrAt=Date.now();
+ try{const R=await valChain([[P.la,P.lo],tg],(P.sp||0)>2?S.hd:null);
+  if(S.tripId!==id||S.view!=="trip"||!S.trace)return;
+  S.route=mkRoute(R.pts,R.man,"recalcul");S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={};S.vOff=false;updateMap();say("Déviation proposée",true)}
+ catch(e){S.rrErr=e.message}
+ finally{S.rrBusy=false}}
 function stopsRoute(t){const p=[];actStops(t).forEach(x=>{const ll=stopLL(x[0]);if(ll)p.push(ll)});return p.length>1?mkRoute(p,[],"arrêts"):null}
 function buildRoute(){
- const id=S.tripId;S.route=null;S.navIdx=null;S.lastNs=null;S.offN=0;S.apprDone=0;S.base=null;S.trace=null;S.traceRoute=null;if(!id)return;const t=M.trips[id];if(!t)return;
+ const id=S.tripId;S.route=null;S.navIdx=null;S.lastNs=null;S.offN=0;S.apprDone=0;S.base=null;S.trace=null;S.traceRoute=null;S.trI=0;if(!id)return;const t=M.trips[id];if(!t)return;
  {const tr=traceOf(id);if(tr){S.trace=tr.pts;S.traceRoute=mkRoute(tr.pts,tr.man,"tracé manuel");S.route=S.base=S.traceRoute;return}}
  if(actStops(t).length<t.st.length){const d=sg(detKey(t),null);if(d&&d.length>=20&&d.length!==1500){S.route=S.base=mkRoute(d,manFromTrack(d),"trace déviation");return}}
  else if(S.ref&&S.ref.length>=20){S.route=S.base=mkRoute(S.ref,manFromTrack(S.ref),"trace");return}
@@ -780,8 +792,14 @@ function autoReroute(ns){
  const t=M.trips[S.tripId];if(!t)return;const now=Date.now();
  if(S.trace){
   const P=S.pos;
-  if(S.route&&S.route.src==="départ"&&dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])<100){S.route=S.base=S.traceRoute;S.navIdx=null;S.lastNs=null;S.offN=0;return}
+  if(S.route===S.traceRoute&&ns&&!ns.off)S.trI=ns.idx;
+  if(S.route&&S.route.src==="départ"&&dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])<100){S.route=S.base=S.traceRoute;S.navIdx=null;S.lastNs=null;S.offN=0;S.trI=0;return}
   if(S.route&&S.route.src==="départ"){if(ns&&ns.off&&now-(S.rrAt||0)>25000)approach();return}
+  if(S.route&&S.route.src==="recalcul"){
+   let b=1e9,k=-1;for(let i=S.trI||0;i<S.trace.length;i++){const d=dist(P.la,P.lo,S.trace[i][0],S.trace[i][1]);if(d<b){b=d;k=i}}
+   if(b<35&&k>=0){S.route=S.base=S.traceRoute;S.navIdx=k;S.trI=k;S.lastNs=null;S.offN=0;S.vs={};say("Retour sur le tracé",true);updateMap();return}
+   if(ns&&ns.off&&now-(S.rrAt||0)>25000)detour();return}
+  if(S.route===S.traceRoute&&ns&&ns.off&&(Object.keys(S.passed).length||S.apprDone)&&now-(S.rrAt||0)>15000){detour();return}
   if(!Object.keys(S.passed).length&&!S.apprDone){if(dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])>250){if(now-(S.rrAt||0)>20000)approach()}else S.apprDone=1}
   return}
  const none=!Object.keys(S.passed).length;
@@ -856,7 +874,7 @@ function updateMap(){
  const svg=$("#msvg"),nv=$("#nav");if(!svg||S.view!=="trip")return;const t=M.trips[S.tripId];if(!t)return;
  const bb=svg.getBoundingClientRect(),VH=220,VW=bb.height>0?Math.max(200,Math.min(700,Math.round(VH*bb.width/bb.height))):320,ci=curIdx(t),col=routeColor(M,t.r),P=S.pos;
  if(svg.getAttribute("viewBox")!=="0 0 "+VW+" "+VH)svg.setAttribute("viewBox","0 0 "+VW+" "+VH);
- {let tb=$("#trb");if(!tb&&svg.parentNode){tb=document.createElement("div");tb.id="trb";tb.className="trb";tb.textContent="⚠️ Vérifie toujours la route sur le terrain : ce tracé a été dessiné à la main sur ordinateur.";svg.parentNode.appendChild(tb)}if(tb)tb.style.display=S.trace?"":"none"}
+ {let tb=$("#trb");if(!tb&&svg.parentNode){tb=document.createElement("div");tb.id="trb";tb.className="trb";tb.textContent="⚠️ Vérifie toujours la route sur le terrain : ce tracé a été dessiné à la main sur ordinateur.";svg.parentNode.appendChild(tb)}if(tb){tb.style.display=S.trace?"":"none";const hand=!S.route||S.route.src==="tracé manuel";tb.textContent=hand?"⚠️ Vérifie toujours la route sur le terrain : ce tracé a été dessiné à la main sur ordinateur.":"⚠️ Itinéraire calculé automatiquement (camion, sans frontière) : vérifie la route sur le terrain."}}
  const SL=t.st.map(x=>stopLL(x[0]));
  const ns=navState();if(nv){const h=navHTML(ns,t,ci);if(nv._h!==h){nv._h=h;nv.innerHTML=h}}voiceNav(ns,t,ci);updateEta();autoReroute(ns);
  if(!svg.querySelector("#ov"))svg.innerHTML=`<rect x="-3000" y="-3000" width="6000" height="6000" fill="#0f1720"/><g id="tl"></g><g id="ov"></g>`;
@@ -889,7 +907,7 @@ function updateMap(){
  }else if(tl._k){tl.innerHTML="";tl._k=""}
  let out="";
  const line=(arr,st,wd,op,dash)=>arr.length>1?`<polyline fill="none" stroke="${st}" stroke-width="${wd}" opacity="${op}" ${dash?'stroke-dasharray="5 4"':""} stroke-linecap="round" stroke-linejoin="round" points="${arr.map(q=>sc(q).join(",")).join(" ")}"/>`:"";
- if(S.trace&&S.traceRoute&&S.route&&S.route.src==="départ"){out+=line(S.trace,"#ffffff",9,.6);out+=line(S.trace,"#2f7df6",5,.8,true)}
+ if(S.trace&&S.traceRoute&&S.route&&(S.route.src==="départ"||S.route.src==="recalcul")){out+=line(S.trace,"#ffffff",9,.6);out+=line(S.trace,"#2f7df6",5,.8,true)}
  if(S.route&&S.route.src!=="arrêts"){const R=S.route,a=ns&&!ns.off?ns.idx:0;
   out+=line(R.pts.slice(0,a+1),"#6b7a8a",7,.7);
   out+=line(R.pts.slice(a),"#ffffff",11,.95);out+=line(R.pts.slice(a),"#2f7df6",7,1);
