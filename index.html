@@ -90,7 +90,7 @@ body.day .pill.ok{background:#c9f2e3;color:#0b4a38}body.day .pill.late{backgroun
 .center{text-align:center;padding:2em 1.2em}
 .main{position:relative;flex:1;min-height:0;display:flex}.main .scroll{flex:1}.tl .row:last-child{margin-bottom:60vh}
 .mapbox{position:relative;display:flex;flex-direction:row;height:clamp(170px,37vh,440px);background:#0f1720;border-top:1px solid var(--line);overflow:hidden;z-index:5}
-.mapbox>svg{flex:0 0 75%;width:75%;height:100%;display:block;touch-action:none}.vbtn{position:absolute;left:.4em;top:.4em;width:2.4em;height:2.4em;padding:0;border-radius:50%;font-size:1.1em;z-index:6;background:#fff;color:#0b1f33;border:2px solid #0b3d91;font-weight:900;box-shadow:0 1px 5px #000b}
+.mapbox>svg{flex:0 0 75%;width:75%;height:100%;display:block;touch-action:none}.trb{position:absolute;left:0;right:0;bottom:0;z-index:8;background:#c62828;color:#fff;font-weight:800;font-size:.72em;line-height:1.25;text-align:center;padding:.25em .5em;pointer-events:none;box-shadow:0 -1px 4px #0008}.vbtn{position:absolute;left:.4em;top:.4em;width:2.4em;height:2.4em;padding:0;border-radius:50%;font-size:1.1em;z-index:6;background:#fff;color:#0b1f33;border:2px solid #0b3d91;font-weight:900;box-shadow:0 1px 5px #000b}
 .sbtn{left:3.2em}
 #nav{flex:1;display:flex}#nav .nv{flex:1}
 .mside{flex:0 0 25%;width:25%;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
@@ -384,7 +384,7 @@ function trackComplete(t){const a=actStops(t);if(!a.length)return false;const f=
 function trackDiffers(){const R=S.base;if(!R||!S.track.length)return false;let far=0,n=0;for(let i=0;i<S.track.length;i+=3){const q=S.track[i];n++;let b=1e9;for(let k=0;k<R.pts.length;k++){const d=dist(q[0],q[1],R.pts[k][0],R.pts[k][1]);if(d<b)b=d;if(b<60)break}if(b>80)far++}return far>=5&&far/n>.06}
 function endProposal(t){return false}
 function doEnd(){clearTimeout(S.endT);S.endT=null;stopGPS();S.at=null;S.tripId=null;saveSession();S.view="home";render()}
-function needSave(t){if(!trackComplete(t))return 0;if(actStops(t).length<t.st.length){const d=sg(detKey(t),null);return(d&&d.length>=20&&d.length!==1500)?0:2}return(S.ref&&S.ref.length>=20)?0:1}
+function needSave(t){if(S.trace||!trackComplete(t))return 0;if(actStops(t).length<t.st.length){const d=sg(detKey(t),null);return(d&&d.length>=20&&d.length!==1500)?0:2}return(S.ref&&S.ref.length>=20)?0:1}
 function askSave(t,k){if(S.asking)return;S.asking=1;const m=document.createElement("div");m.className="modal";
  m.innerHTML=`<div class="sheet"><h2>Trajet terminé ✓</h2><p>Le trajet que tu viens de faire était-il correct ?</p><div class="mut">${k===2?"S'il est confirmé, il sera enregistré comme trajet de déviation (travaux) pour cette course.":"S'il est confirmé, il sera enregistré et utilisé pour les prochains parcours de cette course. Il ne changera plus, sauf travaux ou arrêt non desservi."}</div><button class="primary" data-x="yes">✅ Oui, enregistrer ce trajet</button><button data-x="no">❌ Non, ne pas l'enregistrer</button></div>`;
  m.addEventListener("click",e=>{const x=e.target.closest("[data-x]")?.dataset.x;if(!x)return;if(x==="yes"){if(k===2)ss(detKey(t),thinT(S.track));else finishTrack()}m.remove();S.asking=0;doEnd()});document.body.appendChild(m)}
@@ -658,16 +658,16 @@ async function offlinePack(say2){
  if(!("caches" in window))throw new Error("stockage hors ligne indisponible");
  try{Wake.on()}catch(e){}
  const seen={},plan=[],sk=S.skip;S.skip={};
- try{for(const id in M.trips){const t=M.trips[id],k=t.st.map(x=>x[0]).join(",");if(seen[k])continue;seen[k]=1;plan.push({key:osrmKey(t),rk:refKey(t),wp:t.st.map(x=>stopLL(x[0])).filter(Boolean)})}}finally{S.skip=sk}
+ try{for(const id in M.trips){const t=M.trips[id],k=t.st.map(x=>x[0]).join(",");if(seen[k])continue;seen[k]=1;plan.push({key:osrmKey(t),rk:refKey(t),tr:traceOf(id),wp:t.st.map(x=>stopLL(x[0])).filter(Boolean)})}}finally{S.skip=sk}
  S.pack={run:true,cancel:false};let ok=0,fail=0;
  try{
   for(let i=0;i<plan.length&&!S.pack.cancel;i++){const p=plan[i];say2("Itinéraires "+(i+1)+"/"+plan.length+"…");
-   if(sg(p.rk,null)||sg(p.key,null)){ok++;continue}
+   if(p.tr||sg(p.rk,null)||sg(p.key,null)){ok++;continue}
    if(p.wp.length<2||navigator.onLine===false){fail++;continue}
    try{const R=await osrmChain(p.wp,null);if(R.eng==="val"){ss(p.key,R);ok++}else fail++}catch(e){fail++}}
   if(S.pack.cancel)return"Annulé.";
   const set=new Set();
-  for(const p of plan){const r=sg(p.rk,null),o=sg(p.key,null);const useR=r&&r.length>=20&&r.length!==1500;let pts=useR?r:(o&&o.pts)?o.pts:p.wp;pts=densify(pts,(useR||(o&&o.pts))?90:120);
+  for(const p of plan){const r=sg(p.rk,null),o=sg(p.key,null);const useR=r&&r.length>=20&&r.length!==1500;let pts=p.tr?p.tr.pts:useR?r:(o&&o.pts)?o.pts:p.wp;pts=densify(pts,(p.tr||useR||(o&&o.pts))?90:120);
    for(const z of [14,15,16])for(const q of pts){const[x,y]=tileXY(q[0],q[1],z);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)set.add(z+"/"+(x+dx)+"/"+(y+dy))}}
   const list=[...set];
   if(!confirm("Itinéraires : "+ok+"/"+plan.length+" prêts.\nCarte à télécharger : "+list.length+" tuiles (environ "+Math.round(list.length*25/1000)+" Mo). Continuer ?"))return"Annulé.";
@@ -682,9 +682,20 @@ async function offlinePack(say2){
   return"Terminé ✓ Itinéraires "+ok+"/"+plan.length+", "+(done-bad)+" tuiles de carte"+(bad?" ("+bad+" échecs : relance le téléchargement)":"")+"."
  }finally{S.pack.run=false}
 }
+/* ===== Tracés dessinés à la main (verrouillés) ===== */
+let TR=null;const TRC={};
+async function loadTraces(){try{const r=await fetch("traces.json");if(!r.ok)return;const j=await r.json();if(j&&j.t&&j.p){TR=j;if(S.view==="trip"&&S.tripId){buildRoute();updateMap()}}}catch(e){}}
+function traceOf(id){if(!TR)return null;const k=TR.t[id];if(k==null)return null;if(!TRC[k]){const p=dec6(TR.p[k]);if(p.length<2)return null;const d=densify(p,12);TRC[k]={pts:d,man:manFromTrack(d)}}return TRC[k]}
+async function approach(){const t=M.trips[S.tripId],P=S.pos;if(!t||!P||S.rrBusy||!S.trace)return;const id=S.tripId;S.rrBusy=true;S.rrAt=Date.now();
+ try{const R=await osrmChain([[P.la,P.lo],S.trace[0]],(P.sp||0)>2?S.hd:null);
+  if(S.tripId!==id||S.view!=="trip")return;
+  S.route=mkRoute(R.pts,R.man,"départ");S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={};S.vOff=false;S.apprDone=1;updateMap();say("Itinéraire vers le départ calculé",true)}
+ catch(e){S.rrErr=e.message}
+ finally{S.rrBusy=false}}
 function stopsRoute(t){const p=[];actStops(t).forEach(x=>{const ll=stopLL(x[0]);if(ll)p.push(ll)});return p.length>1?mkRoute(p,[],"arrêts"):null}
 function buildRoute(){
- const id=S.tripId;S.route=null;S.navIdx=null;S.lastNs=null;S.offN=0;S.apprDone=0;S.base=null;if(!id)return;const t=M.trips[id];if(!t)return;
+ const id=S.tripId;S.route=null;S.navIdx=null;S.lastNs=null;S.offN=0;S.apprDone=0;S.base=null;S.trace=null;S.traceRoute=null;if(!id)return;const t=M.trips[id];if(!t)return;
+ {const tr=traceOf(id);if(tr){S.trace=tr.pts;S.traceRoute=mkRoute(tr.pts,tr.man,"tracé manuel");S.route=S.base=S.traceRoute;return}}
  if(actStops(t).length<t.st.length){const d=sg(detKey(t),null);if(d&&d.length>=20&&d.length!==1500){S.route=S.base=mkRoute(d,manFromTrack(d),"trace déviation");return}}
  else if(S.ref&&S.ref.length>=20){S.route=S.base=mkRoute(S.ref,manFromTrack(S.ref),"trace");return}
  const o=sg(osrmKey(t),null)||sg("bt_osrm_"+id,null);if(o&&o.pts&&o.pts.length>1){S.route=S.base=mkRoute(o.pts,o.man,"en ligne");return}
@@ -738,7 +749,7 @@ async function osrmChain0(wp,firstB){
  return{pts,man};
 }
 async function fetchOSRM(){
- const id=S.tripId,t=M.trips[id];if(!t)return"Aucun trajet";
+ const id=S.tripId,t=M.trips[id];if(!t)return"Aucun trajet";if(S.trace)return"Tracé manuel verrouillé : il ne peut pas être modifié.";
  const wp=[];actStops(t).forEach(x=>{const ll=stopLL(x[0]);if(ll)wp.push(ll)});
  if(wp.length<2)return"Positions d'arrêts insuffisantes (il faut au moins 2 arrêts localisés).";
  S.osrmBusy=true;S.osrmAt=Date.now();
@@ -764,6 +775,12 @@ async function reroute(src){
 function autoReroute(ns){
  if(S.view!=="trip"||!S.gps||!S.pos||S.pos.acc>60||navigator.onLine===false||S.rrBusy)return;
  const t=M.trips[S.tripId];if(!t)return;const now=Date.now();
+ if(S.trace){
+  const P=S.pos;
+  if(S.route&&S.route.src==="départ"&&dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])<100){S.route=S.base=S.traceRoute;S.navIdx=null;S.lastNs=null;S.offN=0;return}
+  if(S.route&&S.route.src==="départ"){if(ns&&ns.off&&now-(S.rrAt||0)>25000)approach();return}
+  if(!Object.keys(S.passed).length&&!S.apprDone){if(dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])>250){if(now-(S.rrAt||0)>20000)approach()}else S.apprDone=1}
+  return}
  const none=!Object.keys(S.passed).length;
  if(none&&!S.apprDone){const f=actStops(t)[0],ll=f&&stopLL(f[0]);
   if(ll&&dist(S.pos.la,S.pos.lo,ll[0],ll[1])>250){if(now-(S.rrAt||0)>20000){S.apprDone=1;reroute("départ")}}else if(ll)S.apprDone=1;return}
@@ -836,6 +853,7 @@ function updateMap(){
  const svg=$("#msvg"),nv=$("#nav");if(!svg||S.view!=="trip")return;const t=M.trips[S.tripId];if(!t)return;
  const bb=svg.getBoundingClientRect(),VH=220,VW=bb.height>0?Math.max(200,Math.min(700,Math.round(VH*bb.width/bb.height))):320,ci=curIdx(t),col=routeColor(M,t.r),P=S.pos;
  if(svg.getAttribute("viewBox")!=="0 0 "+VW+" "+VH)svg.setAttribute("viewBox","0 0 "+VW+" "+VH);
+ {let tb=$("#trb");if(!tb&&svg.parentNode){tb=document.createElement("div");tb.id="trb";tb.className="trb";tb.textContent="⚠️ Vérifie toujours la route sur le terrain : ce tracé a été dessiné à la main sur ordinateur.";svg.parentNode.appendChild(tb)}if(tb)tb.style.display=S.trace?"":"none"}
  const SL=t.st.map(x=>stopLL(x[0]));
  const ns=navState();if(nv){const h=navHTML(ns,t,ci);if(nv._h!==h){nv._h=h;nv.innerHTML=h}}voiceNav(ns,t,ci);updateEta();autoReroute(ns);
  if(!svg.querySelector("#ov"))svg.innerHTML=`<rect x="-3000" y="-3000" width="6000" height="6000" fill="#0f1720"/><g id="tl"></g><g id="ov"></g>`;
@@ -868,6 +886,7 @@ function updateMap(){
  }else if(tl._k){tl.innerHTML="";tl._k=""}
  let out="";
  const line=(arr,st,wd,op,dash)=>arr.length>1?`<polyline fill="none" stroke="${st}" stroke-width="${wd}" opacity="${op}" ${dash?'stroke-dasharray="5 4"':""} stroke-linecap="round" stroke-linejoin="round" points="${arr.map(q=>sc(q).join(",")).join(" ")}"/>`:"";
+ if(S.trace&&S.traceRoute&&S.route&&S.route.src==="départ"){out+=line(S.trace,"#ffffff",9,.6);out+=line(S.trace,"#2f7df6",5,.8,true)}
  if(S.route&&S.route.src!=="arrêts"){const R=S.route,a=ns&&!ns.off?ns.idx:0;
   out+=line(R.pts.slice(0,a+1),"#6b7a8a",7,.7);
   out+=line(R.pts.slice(a),"#ffffff",11,.95);out+=line(R.pts.slice(a),"#2f7df6",7,1);
@@ -938,7 +957,7 @@ window.addEventListener("beforeunload",saveSession);
  if(M&&s&&M.trips[s.tripId]&&Date.now()-s.t<4*3600e3){
   Object.assign(S,{date:s.date,tripId:s.tripId,passed:s.passed||{},tags:s.tags||{},notes:s.notes||{},traffic:s.traffic||"",startedAt:s.startedAt,lastArr:s.lastArr??-1,view:"trip"});loadTracks(false);buildRoute();
  }
- render();
+ render();loadTraces();
  Wake.on();if(S.view==="trip"&&S.gps)startGPS();
 })();
 if("serviceWorker" in navigator&&/^https?:/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{})}
