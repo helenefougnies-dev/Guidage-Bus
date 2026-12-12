@@ -90,7 +90,7 @@ body.day .pill.ok{background:#c9f2e3;color:#0b4a38}body.day .pill.late{backgroun
 .center{text-align:center;padding:2em 1.2em}
 .main{position:relative;flex:1;min-height:0;display:flex}.main .scroll{flex:1}.tl .row:last-child{margin-bottom:60vh}
 .mapbox{position:relative;display:flex;flex-direction:row;height:clamp(170px,37vh,440px);background:#0f1720;border-top:1px solid var(--line);overflow:hidden;z-index:5}
-.mapbox>svg{flex:0 0 75%;width:75%;height:100%;display:block;touch-action:none}.trb{position:absolute;left:0;right:0;bottom:0;z-index:8;background:#c62828;color:#fff;font-weight:800;font-size:.72em;line-height:1.25;text-align:center;padding:.25em .5em;pointer-events:none;box-shadow:0 -1px 4px #0008}.vbtn{position:absolute;left:.4em;top:.4em;width:2.4em;height:2.4em;padding:0;border-radius:50%;font-size:1.1em;z-index:6;background:#fff;color:#0b1f33;border:2px solid #0b3d91;font-weight:900;box-shadow:0 1px 5px #000b}
+.mapbox>svg{flex:0 0 75%;width:75%;height:100%;display:block;touch-action:none}.cn{font-size:.8em;font-weight:800;padding:.3em .5em;border-radius:8px;border:2px solid var(--route);color:var(--tx);white-space:nowrap}.lc{font-size:.62em;color:var(--mut);white-space:nowrap;font-weight:600;margin-top:-.15em}.trb{position:absolute;left:0;right:0;bottom:0;z-index:8;background:#c62828;color:#fff;font-weight:800;font-size:.72em;line-height:1.25;text-align:center;padding:.25em .5em;pointer-events:none;box-shadow:0 -1px 4px #0008}.vbtn{position:absolute;left:.4em;top:.4em;width:2.4em;height:2.4em;padding:0;border-radius:50%;font-size:1.1em;z-index:6;background:#fff;color:#0b1f33;border:2px solid #0b3d91;font-weight:900;box-shadow:0 1px 5px #000b}
 .sbtn{left:3.2em}
 #nav{flex:1;display:flex}#nav .nv{flex:1}
 .mside{flex:0 0 25%;width:25%;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
@@ -332,12 +332,14 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
+const APP_VER="12 déc. 2026 · v3";
+const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
  const r=M.routes[t.r]||{s:"?",l:""},ci=curIdx(t),ld=lastDelay(t);
  const col=routeColor(M,t.r);document.documentElement.style.setProperty("--route",col);
  const done=Object.keys(S.passed).length;
- let rows="";
+ let rows="";const cno=courseOf(S.tripId,t);
  t.st.forEach((s,i)=>{
   const st=M.stops[s[0]]||{n:s[0]};const isDone=S.passed[i]!=null;let pill="";
   if(isDone){const d=dmin(S.passed[i],s[2]);pill=`<span class="pill ${dClass(d)}">✓ ${fmt(S.passed[i])} (${dTxt(d)})</span>`}
@@ -347,13 +349,13 @@ function tripView(){
   if(!isDone&&S.skip[s[0]])pill=`<span class="pill" style="background:#7a4a00;color:#fff">🚧 non desservi</span>`;
   const dep=(s[2]-s[1]>=60)?`<small>départ ${fmt(s[2])}</small>`:"";
   const tg=S.tags[i]?`<span class="tag">${H(S.tags[i])}</span>`:"";
-  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
+  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span><small class="lc">${H(r.s)}${cno?" · course "+H(cno):""}</small>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
  });
  const next=t.st[ci]?(M.stops[t.st[ci][0]]||{n:""}).n:"";
  const fin=ci>=t.st.length;const prop=fin&&endProposal(t);
  const maxd=Object.keys(S.passed).reduce((m,i)=>Math.max(m,dmin(S.passed[i],t.st[i][2])),-99);
  app.innerHTML=
- `<div class="top"><button class="ibtn backb" data-a="back">← Retour</button><span class="badge" style="background:${col};color:${routeText(M,t.r)}">${H(r.s)}</span><h1>${H(t.h||r.l)}<small>${H(r.l)} · départ ${fmt(t.st[0][2])}</small></h1><span class="clock" id="clk">--</span><button class="ibtn" data-a="settings">⚙</button></div>
+ `<div class="top"><button class="ibtn backb" data-a="back">← Retour</button><span class="badge" style="background:${col};color:${routeText(M,t.r)}">${H(r.s)}</span>${cno?`<span class="cn">course ${H(cno)}</span>`:""}<h1>${H(t.h||r.l)}<small>${H(r.l)} · départ ${fmt(t.st[0][2])}</small></h1><span class="clock" id="clk">--</span><button class="ibtn" data-a="settings">⚙</button></div>
  <div class="main"><div class="scroll tl" id="sc">${rows}${fin?`<div class="center"><h2>Trajet terminé ✓</h2><p class="mut">Écart max : ${maxd>-99?dTxt(maxd)+" min":"—"}</p>${prop?`<p>Tu n'as pas suivi exactement le tracé prévu. Utiliser ton tracé pour cette ligne (jusqu'à ce que tu le changes) ?</p><button class="primary" data-a="keeptrace">Oui, garder mon tracé</button><button data-a="end">Non, garder l'ancien</button>`:`<p class="mut">Retour à la liste des lignes…</p><button class="primary" data-a="end">Fermer maintenant</button>`}</div>`:""}</div></div>${fin?"":`<div class="mapbox" id="mp" data-a="mapz"><svg id="msvg" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid meet"></svg><button class="vbtn sbtn" data-a="sync" title="Me repositionner">📍</button><button class="vbtn" data-a="voice">${S.voice?"🔊":"🔇"}</button><button class="vbtn zb1" data-a="zin" title="Zoom +">+</button><button class="vbtn zb2" data-a="zout" title="Zoom −">−</button><button class="vbtn zb3" data-a="zfree" title="Recentrer sur moi" style="display:${S.free?"":"none"}">🎯</button><div class="mside"><div id="nav"></div></div></div>`}
 `;
  const c=$("#cur"),sc=$("#sc"),pv=sc&&sc.querySelector('.row[data-i="'+(ci-1)+'"]');if(c&&sc)sc.scrollTop=Math.max(0,(pv||c).offsetTop-2);
@@ -416,6 +418,7 @@ function settings(){
  const info=(hasGtfs()?`Horaires officiels : ${M.meta.files.join(", ")} · valables du ${ymdDash(M.meta.from)} au ${ymdDash(M.meta.to)}`:"Horaires officiels non importés (facultatif).");
  const m=openSheet(`<h2>Réglages</h2>
  <div class="mut">${info}</div>
+ <div class="mut">Version de l'appli : <b>${APP_VER}</b> · ${TR?Object.keys(TR.t).length+" courses avec tracé":"tracés non chargés"}</div>
  <div><label>Importer un fichier GTFS (.zip) – tu peux en choisir plusieurs</label><input id="fz" type="file" accept=".zip,application/zip" multiple></div>
  <div class="mut" id="imp"></div>
  <details><summary class="mut">Télécharger depuis Internet (si le réseau l'autorise)</summary><div style="margin-top:.5em"><input id="url" value="https://geocatalogue.hautsdefrance.fr/gtfs/RHDF_GTFS_COM_SCO_59_P4.zip"><div class="mut" style="margin:.3em 0">Adresse à vérifier (périmètre 4 = Arc-en-ciel 4). Si ça échoue, télécharge le .zip depuis transport.data.gouv.fr puis choisis-le ci-dessus.</div><button data-x="dl">Télécharger</button></div></details>
