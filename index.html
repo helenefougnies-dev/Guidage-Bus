@@ -338,7 +338,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="15 déc. 2026 · v8";
+const APP_VER="15 déc. 2026 · v9";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -355,7 +355,7 @@ function tripView(){
   if(!isDone&&S.skip[s[0]])pill=`<span class="pill" style="background:#7a4a00;color:#fff">🚧 non desservi</span>`;
   const dep=(s[2]-s[1]>=60)?`<small>départ ${fmt(s[2])}</small>`:"";
   const tg=S.tags[i]?`<span class="tag">${H(S.tags[i])}</span>`:"";
-  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span><small class="lc nowc">${fmtS(nowSec())}</small>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
+  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
  });
  const next=t.st[ci]?(M.stops[t.st[ci][0]]||{n:""}).n:"";
  const fin=ci>=t.st.length;const prop=fin&&endProposal(t);
