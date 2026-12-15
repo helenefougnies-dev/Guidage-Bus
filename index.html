@@ -338,7 +338,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="15 déc. 2026 · v11";
+const APP_VER="15 déc. 2026 · v12";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -622,7 +622,7 @@ const RBG={};RBC.forEach((c,id)=>{const x=Math.floor(c[0]*400),y=Math.floor(c[1]
 function rbFind(pts){
  const n=pts.length,runs=[],cur={};
  const close=(a,b)=>{if(b-a>=1&&a>=1&&b<=n-2){const a0=Math.max(0,a-3),b1=Math.min(n-1,b+3),net=adiff(brg(pts[a0],pts[a]),brg(pts[b],pts[b1]));
-  runs.push({a,b,md:Math.abs(net)>135?"uturn":net>=35?"right":net<=-35?"left":"straight"})}};
+  runs.push({a,b,md:net>=35?"right":net<=-35?"left":"straight"})}};
  for(let i=0;i<n;i++){const L=RBG[Math.floor(pts[i][0]*400)+"_"+Math.floor(pts[i][1]*250)]||[],seen={};
   for(const id of L){const c=RBC[id];if(dist(pts[i][0],pts[i][1],c[0],c[1])<30){seen[id]=1;if(cur[id]==null)cur[id]=i}}
   for(const id in cur)if(!seen[id]){close(cur[id],i-1);delete cur[id]}}
@@ -630,7 +630,8 @@ function rbFind(pts){
  runs.sort((p,q)=>p.a-q.a);const out=[];
  for(const r of runs){const l=out[out.length-1];if(l&&r.a-l.b<=3){l.b=Math.max(l.b,r.b)}else out.push(r)}
  return out}
-function manFromTrack(pts){const rb=rbFind(pts);const m=manFromTrack0(pts).filter(x=>!rb.some(r=>x.i>=r.a-3&&x.i<=r.b+3));
+const UOK=[[50.1511,3.6122],[50.3393,3.7439]];
+function manFromTrack(pts){const rb=rbFind(pts);const m=manFromTrack0(pts).filter(x=>!rb.some(r=>x.i>=r.a-3&&x.i<=r.b+3)).filter(x=>x.k!=="U"||UOK.some(q=>dist(pts[x.i][0],pts[x.i][1],q[0],q[1])<500));
  rb.forEach(r=>m.push({i:r.a,k:"RB",x:0,nm:"",o:0,md:r.md}));return m.sort((p,q)=>p.i-q.i)}
 function manFromTrack0(pts){
  const n=pts.length,b=[];for(let i=0;i<n-1;i++)b.push(brg(pts[i],pts[i+1]));
