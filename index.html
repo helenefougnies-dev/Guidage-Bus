@@ -106,7 +106,7 @@ body.day .pill.ok{background:#c9f2e3;color:#0b4a38}body.day .pill.late{backgroun
 .c-ok{color:var(--ok)}.c-late{color:var(--late)}.c-vlate{color:var(--vlate)}.c-early{color:var(--early)}
 .prog{height:.5em;background:var(--panel2);border-radius:9px;overflow:hidden}.prog>div{height:100%;background:var(--acc);width:0}
 .pill.atstop{background:#1b6e5a;color:#d7fff0;font-weight:800;border:0}body.day .pill.atstop{background:#c9f2e3;color:#0b4a38}
-.zb4{left:6em}.zb3{left:8.8em}.zb4{padding:0;display:flex;align-items:center;justify-content:center}.rclk{display:block;font-variant-numeric:tabular-nums;font-weight:700;font-size:.8em;color:var(--acc);white-space:nowrap}.mtoast{position:absolute;left:50%;top:.5em;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:.3em .7em;border-radius:12px;font-size:.8em;font-weight:700;z-index:5;pointer-events:none;white-space:nowrap}
+.zb4{left:6em}.zb3{left:8.8em}.zb4{padding:0;display:flex;align-items:center;justify-content:center}body.day .rclk{color:#8a5a00}.rclk{display:block;font-variant-numeric:tabular-nums;font-weight:700;font-size:.8em;color:var(--acc);white-space:nowrap}.mtoast{position:absolute;left:50%;top:.5em;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:.3em .7em;border-radius:12px;font-size:.8em;font-weight:700;z-index:5;pointer-events:none;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -341,7 +341,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="15 déc. 2026 · v14";
+const APP_VER="15 déc. 2026 · v15";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
