@@ -113,6 +113,7 @@ body.day .pill.ok{background:#c9f2e3;color:#0b4a38}body.day .pill.late{backgroun
 <div id="app"></div>
 <video id="ns" playsinline muted loop style="position:fixed;width:1px;height:1px;opacity:.01;pointer-events:none;left:0;top:0"></video>
 
+<script src="suivi.js"></script>
 <script>
 "use strict";
 /* ============ Utilitaires ============ */
@@ -340,7 +341,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="15 déc. 2026 · v13";
+const APP_VER="15 déc. 2026 · v14";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -393,7 +394,9 @@ function updateEta(){const e=$("#eta");if(!e)return;const t=M.trips[S.tripId];if
 function trackComplete(t){const a=actStops(t);if(!a.length)return false;const f=stopLL(a[0][0]),l=stopLL(a[a.length-1][0]);if(!f||!l||S.track.length<30)return false;const A=S.track[0],B=S.track[S.track.length-1];return dist(A[0],A[1],f[0],f[1])<250&&dist(B[0],B[1],l[0],l[1])<250}
 function trackDiffers(){const R=S.base;if(!R||!S.track.length)return false;let far=0,n=0;for(let i=0;i<S.track.length;i+=3){const q=S.track[i];n++;let b=1e9;for(let k=0;k<R.pts.length;k++){const d=dist(q[0],q[1],R.pts[k][0],R.pts[k][1]);if(d<b)b=d;if(b<60)break}if(b>80)far++}return far>=5&&far/n>.06}
 function endProposal(t){return false}
-function doEnd(){clearTimeout(S.endT);S.endT=null;stopGPS();S.at=null;S.tripId=null;saveSession();S.view="home";render()}
+function svCtx(){try{const t=M.trips[S.tripId];if(!t)return{};const r=M.routes[t.r]||{};const st=M.stops[(t.st[Math.min(curIdx(t),t.st.length-1)]||[])[0]]||{};return{line:r.s,course:courseOf(S.tripId,t),stop:st.n}}catch(e){return{}}}
+SV.app="arcenciel";SV.ver=APP_VER;SV.ctx=svCtx;
+function doEnd(){const c=svCtx();clearTimeout(S.endT);S.endT=null;stopGPS();S.at=null;S.tripId=null;saveSession();S.view="home";render();if(c.line){try{SV.ev("end",c);setTimeout(()=>SV.endPrompt(c),300)}catch(e){}}}
 function needSave(t){if(S.trace||!trackComplete(t))return 0;if(actStops(t).length<t.st.length){const d=sg(detKey(t),null);return(d&&d.length>=20&&d.length!==1500)?0:2}return(S.ref&&S.ref.length>=20)?0:1}
 function askSave(t,k){if(S.asking)return;S.asking=1;const m=document.createElement("div");m.className="modal";
  m.innerHTML=`<div class="sheet"><h2>Trajet terminé ✓</h2><p>Le trajet que tu viens de faire était-il correct ?</p><div class="mut">${k===2?"S'il est confirmé, il sera enregistré comme trajet de déviation (travaux) pour cette course.":"S'il est confirmé, il sera enregistré et utilisé pour les prochains parcours de cette course. Il ne changera plus, sauf travaux ou arrêt non desservi."}</div><button class="primary" data-x="yes">✅ Oui, enregistrer ce trajet</button><button data-x="no">❌ Non, ne pas l'enregistrer</button></div>`;
@@ -418,18 +421,19 @@ function stopSheet(i){
  ${S.passed[i]!=null?'<button data-x="clear">Effacer le pointage de cet arrêt</button>':""}
  <button data-x="close">Fermer</button>`);
  m.addEventListener("click",e=>{const x=e.target.closest("[data-x]")?.dataset.x;if(!x)return;
-  if(x==="skip"){if(S.skip[s[0]])delete S.skip[s[0]];else S.skip[s[0]]=1;ss("bt_skip",S.skip);buildRoute();if(S.gps&&S.pos&&navigator.onLine!==false&&!S.trace)reroute("recalcul")}
+  if(x==="skip"){if(S.skip[s[0]])delete S.skip[s[0]];else{S.skip[s[0]]=1;try{SV.ev("skip",Object.assign(svCtx(),{stop:(M.stops[s[0]]||{}).n}))}catch(e){}}ss("bt_skip",S.skip);buildRoute();if(S.gps&&S.pos&&navigator.onLine!==false&&!S.trace)reroute("recalcul")}
   else if(x==="clear"){delete S.passed[i]}
   m.remove();saveSession();render()});
 }
 function settings(){
+ const ADM=SV.admin();
  const info=(hasGtfs()?`Horaires officiels : ${M.meta.files.join(", ")} · valables du ${ymdDash(M.meta.from)} au ${ymdDash(M.meta.to)}`:"Horaires officiels non importés (facultatif).");
  const m=openSheet(`<h2>Réglages</h2>
  <div class="mut">${info}</div>
  <div class="mut">Version de l'appli : <b>${APP_VER}</b> · ${TR?Object.keys(TR.t).length+" courses avec tracé":"tracés non chargés"}</div>
- <div><label>Importer un fichier GTFS (.zip) – tu peux en choisir plusieurs</label><input id="fz" type="file" accept=".zip,application/zip" multiple></div>
+ ${ADM?`<div><label>Importer un fichier GTFS (.zip) – tu peux en choisir plusieurs</label><input id="fz" type="file" accept=".zip,application/zip" multiple></div>
  <div class="mut" id="imp"></div>
- <details><summary class="mut">Télécharger depuis Internet (si le réseau l'autorise)</summary><div style="margin-top:.5em"><input id="url" value="https://geocatalogue.hautsdefrance.fr/gtfs/RHDF_GTFS_COM_SCO_59_P4.zip"><div class="mut" style="margin:.3em 0">Adresse à vérifier (périmètre 4 = Arc-en-ciel 4). Si ça échoue, télécharge le .zip depuis transport.data.gouv.fr puis choisis-le ci-dessus.</div><button data-x="dl">Télécharger</button></div></details>
+ <details><summary class="mut">Télécharger depuis Internet (si le réseau l'autorise)</summary><div style="margin-top:.5em"><input id="url" value="https://geocatalogue.hautsdefrance.fr/gtfs/RHDF_GTFS_COM_SCO_59_P4.zip"><div class="mut" style="margin:.3em 0">Adresse à vérifier (périmètre 4 = Arc-en-ciel 4). Si ça échoue, télécharge le .zip depuis transport.data.gouv.fr puis choisis-le ci-dessus.</div><button data-x="dl">Télécharger</button></div></details>`:""}
  <div class="hr"></div>
  <div><label>Jour de service</label><input id="dt" type="date" value="${ymdDash(S.date)}"></div>
  <div style="display:flex;gap:.5em"><button data-x="theme" style="flex:1">${theme==="auto"?"🌗 Auto (jour/nuit)":theme==="day"?"☀️ Mode jour":"🌙 Mode nuit"}</button><button data-x="fm" style="flex:1">A−</button><button data-x="fp" style="flex:1">A+</button></div>
@@ -439,19 +443,23 @@ function settings(){
  <div><label>Guidage (virages) – source : ${S.route?S.route.src:"aucune"}</label><button data-x="loc" style="width:100%;margin-bottom:.4em">📍 Localiser les arrêts par leur nom (Internet)</button><div class="mut" id="lcs" style="margin-bottom:.4em"></div><button data-x="osrm" style="width:100%">Calculer l'itinéraire en ligne (trajet en cours)</button><div class="mut" id="osr" style="margin-top:.3em"></div></div>
  <div><label>Hors ligne (sans Internet)</label><button data-x="offl" style="width:100%">📥 Télécharger la carte et les itinéraires de mes lignes</button><button data-x="oflx" id="oflx" style="width:100%;display:none">Annuler le téléchargement</button><div class="mut" id="ofl">${(()=>{const p=sg("bt_pack",null);return p?"Dernier téléchargement : "+new Date(p.t).toLocaleDateString("fr-FR")+" ("+p.n+" tuiles)":"Pas encore téléchargé"})()}</div><div class="mut">À faire une fois avec Internet (Wi‑Fi). Ensuite la carte et le guidage fonctionnent avec le seul GPS.</div></div>
  <div style="display:flex;gap:.5em"><button data-x="tiles" style="flex:1">${S.tiles?"🗺️ Fond de carte : ON":"🗺️ Fond de carte : OFF"}</button></div>
- <details><summary class="mut">Source du fond de carte</summary><input id="tu" value="${H(S.tileUrl)}"><div class="mut">Adresse de tuiles {z}/{x}/{y}. OpenStreetMap par défaut (usage modéré), sans clé.</div></details>
+ ${ADM?`<details><summary class="mut">Source du fond de carte</summary><input id="tu" value="${H(S.tileUrl)}"><div class="mut">Adresse de tuiles {z}/{x}/{y}. OpenStreetMap par défaut (usage modéré), sans clé.</div></details>`:""}
  ${Object.keys(S.skip).length?`<button data-x="skipclr">🚧 Réactiver les ${Object.keys(S.skip).length} arrêt(s) non desservi(s)</button>`:""}
  ${S.tripId?'<button data-x="clrref">Effacer le tracé de référence de ce trajet</button>':""}
  <button data-x="gps">${S.gps?"📡 Suivi GPS automatique : ACTIVÉ":"📡 Suivi GPS automatique : désactivé"}</button>
  <div class="mut">Le GPS pointe chaque arrêt à moins de ~45 m. Les positions des arrêts sans coordonnées s'apprennent au 1er passage (bouton ARRIVÉ), puis tout est automatique.</div>
  <div class="hr"></div>
- <button data-x="demo">Charger la démo</button><button class="danger" data-x="reset">Effacer les horaires importés et le trajet en cours</button><button data-x="close">Fermer</button>`);
+ <button data-x="report">⚠️ Signaler un problème</button>
+ ${ADM?`<button data-x="demo">Charger la démo</button><button class="danger" data-x="reset">Effacer les horaires importés et le trajet en cours</button><button data-x="admlock">🔓 Quitter le mode administrateur</button>`:`<button data-x="admin">🔒 Administration</button>`}<button data-x="close">Fermer</button>`);
  $("#dt").onchange=e=>{const v=e.target.value.replace(/-/g,"");if(v.length===8){S.date=v;render()}};
- $("#fz").onchange=async e=>{const fl=[...e.target.files];if(!fl.length)return;const imp=$("#imp");
+ if($("#fz"))$("#fz").onchange=async e=>{const fl=[...e.target.files];if(!fl.length)return;const imp=$("#imp");
   try{const bufs=[];for(const f of fl)bufs.push({name:f.name,buf:await f.arrayBuffer()});
    M=withMine(await buildModel(bufs,t=>imp.textContent=t));M.meta.user=true;await DB.set("gtfs",M);imp.textContent="Importé ✓";m.remove();S.view="home";render()}catch(err){imp.textContent="Erreur : "+err.message}};
  m.addEventListener("click",async e=>{const x=e.target.closest("[data-x]")?.dataset.x;if(!x)return;
   if(x==="close")m.remove();
+  else if(x==="report"){m.remove();SV.report()}
+  else if(x==="admin"){SV.unlock(()=>{m.remove();settings()})}
+  else if(x==="admlock"){SV.lock();m.remove();settings()}
   else if(x==="voice"){S.voice=!S.voice;ss("bt_voice",S.voice);if(S.voice)say("Guidage vocal activé",true);else try{speechSynthesis.cancel()}catch(e){}m.remove();settings()}
   else if(x==="theme"){theme=theme==="auto"?"day":theme==="day"?"night":"auto";ss("bt_theme2",theme);applyPrefs();m.remove();settings()}
   else if(x==="fm"||x==="fp"){fscale=Math.min(1.6,Math.max(.8,+(fscale+(x==="fp"?.1:-.1)).toFixed(2)));ss("bt_fs",fscale);applyPrefs()}
@@ -981,7 +989,7 @@ document.addEventListener("click",e=>{
  const d=el.dataset;
  if(d.f){S.filter=d.f;render();return}
  if(d.r){S.route=d.r;S.view="trips";render();return}
- if(d.t){S.tripId=d.t;S.at=null;S.free=null;S.passed={};S.tags={};S.notes={};S.traffic="";S.lastArr=-1;S.refSaved=false;S.startedAt=Date.now();S.view="trip";S.lastArrAt=0;loadTracks(true);buildRoute();saveSession();Wake.on();if(S.gps)startGPS();render();if(!S.route&&navigator.onLine)fetchOSRM();return}
+ if(d.t){S.tripId=d.t;S.at=null;S.free=null;S.passed={};S.tags={};S.notes={};S.traffic="";S.lastArr=-1;S.refSaved=false;S.startedAt=Date.now();S.view="trip";try{SV.ev("trip",svCtx())}catch(e){}S.lastArrAt=0;loadTracks(true);buildRoute();saveSession();Wake.on();if(S.gps)startGPS();render();if(!S.route&&navigator.onLine)fetchOSRM();return}
  if(d.i!=null){stopSheet(+d.i);return}
  if(d.tr){S.traffic=S.traffic===d.tr?"":d.tr;const t=M.trips[S.tripId],i=curIdx(t);const k=Math.min(i,t.st.length-1);if(S.traffic&&S.traffic!=="Fluide")S.tags[k]=S.traffic;saveSession();render();return}
  switch(d.a){
@@ -1009,7 +1017,7 @@ window.addEventListener("beforeunload",saveSession);
 
 /* ============ Démarrage ============ */
 (async()=>{
- applyPrefs();
+ applyPrefs();try{SV.open()}catch(e){}
  {const sv0=await DB.get("gtfs");M=withMine(sv0&&sv0.meta&&sv0.meta.user?sv0:null);}
  const s=sg("bt_session",null);
  if(M&&s&&M.trips[s.tripId]&&Date.now()-s.t<4*3600e3){
