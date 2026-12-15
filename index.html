@@ -23,7 +23,8 @@ input,select{font:inherit;color:var(--tx);background:var(--panel2);border:1px so
 .top{display:flex;align-items:center;gap:.6em;padding:.55em .8em;background:var(--panel);border-bottom:1px solid var(--line);min-height:3.4em}
 .top h1{font-size:.92em;margin:0;flex:1;font-weight:600;line-height:1.15}
 .top small{display:block;color:var(--mut);font-weight:400;font-size:.8em}
-@media(max-width:430px){.backb{font-size:.78em!important;padding:0 .5em!important}.top .clock{font-size:.9em!important}.top h1{min-width:0;flex:1;font-size:.9em}.top h1 small{display:none}}
+.top .clock{flex:0 0 auto;white-space:nowrap}.top .badge,.top .cn,.top .ibtn{flex:0 0 auto}.top h1{min-width:0;overflow:hidden}
+@media(max-width:430px){.top{gap:.35em;padding:.5em .5em}.backb{font-size:.78em!important;padding:0 .5em!important}.top .clock{font-size:.9em!important}.top h1{min-width:0;flex:1;font-size:.8em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}.top h1{display:none}.top .rt{display:none}}
 .backb{width:auto!important;padding:0 .8em!important;font-weight:700;font-size:1em!important}.ibtn{width:2.6em;height:2.6em;padding:0;display:grid;place-items:center;font-size:1.15em}
 .clock{font-variant-numeric:tabular-nums;font-size:1.25em;font-weight:700;letter-spacing:.02em}
 .dot{display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--mut);margin-right:.3em}
@@ -275,7 +276,7 @@ function paintWake(){const e=$("#wk");if(e)e.innerHTML='<span class="dot '+(Wake
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Wake.want)Wake.on()});
 document.addEventListener("pointerdown",()=>{if(Wake.want&&!Wake.ok())Wake.on();goFull()},{passive:true});document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setTimeout(goFull,300)});
 setInterval(()=>{if(Wake.want&&!Wake.ok())Wake.on()},20000);
-function goFull(){try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
+function goFull(){if(window.__quit)return;try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
 
 /* ============ État ============ */
 let M=null;                       // modèle GTFS
@@ -288,7 +289,11 @@ function saveSession(){if(S.tripId)ss("bt_session",{date:S.date,tripId:S.tripId,
 
 /* ============ Rendu ============ */
 function render(){applyPrefs();if(S.view==="home")home();else if(S.view==="trips")tripsView();else if(S.view==="trip")tripView();paintWake()}
-function topbar(title,sub,back){return `<div class="top">${back?'<button class="ibtn" data-a="back">‹</button>':""}<h1>${title}${sub?`<small>${sub}</small>`:""}</h1><span id="wk" class="mut"></span><button class="ibtn" data-a="settings">⚙</button></div>`}
+function quitApp(){window.__quit=1;try{if(S.view==="trip")saveSession()}catch(e){}try{stopGPS()}catch(e){}try{Wake.off()}catch(e){}
+ try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
+ document.body.innerHTML='<div style="position:fixed;inset:0;background:#0f1720;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1em;font:600 1.1em system-ui;text-align:center;padding:1em">Application fermée<br><span style="font-weight:400;font-size:.85em">Tu peux maintenant revenir à l\'écran d\'accueil.</span><button onclick="location.reload()" style="font-size:1em;padding:.7em 1.4em;border-radius:10px;border:0;background:#2f7df6;color:#fff;font-weight:700">Rouvrir l\'appli</button></div>';
+ try{window.close()}catch(e){}}
+function topbar(title,sub,back){return `<div class="top">${back?'<button class="ibtn" data-a="back">‹</button>':""}<h1>${title}${sub?`<small>${sub}</small>`:""}</h1><span id="wk" class="mut"></span><button class="ibtn" data-a="settings">⚙</button><button class="ibtn" data-a="quit" title="Quitter l'application">⏻</button></div>`}
 
 function home(){
  const sv=activeServices(M,S.date),g=hasGtfs();
@@ -332,7 +337,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="14 déc. 2026 · v6";
+const APP_VER="14 déc. 2026 · v7";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -349,13 +354,13 @@ function tripView(){
   if(!isDone&&S.skip[s[0]])pill=`<span class="pill" style="background:#7a4a00;color:#fff">🚧 non desservi</span>`;
   const dep=(s[2]-s[1]>=60)?`<small>départ ${fmt(s[2])}</small>`:"";
   const tg=S.tags[i]?`<span class="tag">${H(S.tags[i])}</span>`:"";
-  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span><small class="lc">${H(r.s)}${cno?" · course "+H(cno):""}</small>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
+  rows+=`<div class="row ${isDone?"done":""} ${i===ci?"cur":""}" data-i="${i}" ${i===ci?'id="cur"':""}><div class="tcol"><span class="th">${fmt(s[1])}</span><small class="lc nowc">${fmtS(nowSec())}</small>${pill}</div><div class="lcol">${i===ci?'<span class="bus">🚌</span>':"<i></i>"}</div><div class="nm">${H(st.n)}${tg}${dep}${S.notes[i]?`<small>📝 ${H(S.notes[i])}</small>`:""}</div></div>`;
  });
  const next=t.st[ci]?(M.stops[t.st[ci][0]]||{n:""}).n:"";
  const fin=ci>=t.st.length;const prop=fin&&endProposal(t);
  const maxd=Object.keys(S.passed).reduce((m,i)=>Math.max(m,dmin(S.passed[i],t.st[i][2])),-99);
  app.innerHTML=
- `<div class="top"><button class="ibtn backb" data-a="back">← Retour</button><span class="badge" style="background:${col};color:${routeText(M,t.r)}">${H(r.s)}</span>${cno?`<span class="cn">course ${H(cno)}</span>`:""}<h1>${H(t.h||r.l)}<small>${H(r.l)} · départ ${fmt(t.st[0][2])}</small></h1><span class="clock" id="clk">--</span><button class="ibtn" data-a="settings">⚙</button></div>
+ `<div class="top"><button class="ibtn backb" data-a="back">←<span class="rt"> Retour</span></button><span class="badge" style="background:${col};color:${routeText(M,t.r)}">${H(r.s)}</span>${cno?`<span class="cn">course ${H(cno)}</span>`:""}<h1>${H(t.h||r.l)}<small>${H(r.l)} · départ ${fmt(t.st[0][2])}</small></h1><span class="clock" id="clk">--</span><button class="ibtn" data-a="settings">⚙</button><button class="ibtn" data-a="quit" title="Quitter l'application">⏻</button></div>
  <div class="main"><div class="scroll tl" id="sc">${rows}${fin?`<div class="center"><h2>Trajet terminé ✓</h2><p class="mut">Écart max : ${maxd>-99?dTxt(maxd)+" min":"—"}</p>${prop?`<p>Tu n'as pas suivi exactement le tracé prévu. Utiliser ton tracé pour cette ligne (jusqu'à ce que tu le changes) ?</p><button class="primary" data-a="keeptrace">Oui, garder mon tracé</button><button data-a="end">Non, garder l'ancien</button>`:`<p class="mut">Retour à la liste des lignes…</p><button class="primary" data-a="end">Fermer maintenant</button>`}</div>`:""}</div></div>${fin?"":`<div class="mapbox" id="mp" data-a="mapz"><svg id="msvg" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid meet"></svg><button class="vbtn sbtn" data-a="sync" title="Me repositionner">📍</button><button class="vbtn" data-a="voice">${S.voice?"🔊":"🔇"}</button><button class="vbtn zb1" data-a="zin" title="Zoom +">+</button><button class="vbtn zb2" data-a="zout" title="Zoom −">−</button><button class="vbtn zb4" data-a="north" title="Orientation de la carte"></button><button class="vbtn zb3" data-a="zfree" title="Recentrer sur moi" style="display:${S.free?"":"none"}">🎯</button><div class="mside"><div id="nav"></div></div></div>`}
 `;
  const c=$("#cur"),sc=$("#sc"),pv=sc&&sc.querySelector('.row[data-i="'+(ci-1)+'"]');if(c&&sc)sc.scrollTop=Math.max(0,(pv||c).offsetTop-2);
@@ -391,7 +396,7 @@ function askSave(t,k){if(S.asking)return;S.asking=1;const m=document.createEleme
  m.innerHTML=`<div class="sheet"><h2>Trajet terminé ✓</h2><p>Le trajet que tu viens de faire était-il correct ?</p><div class="mut">${k===2?"S'il est confirmé, il sera enregistré comme trajet de déviation (travaux) pour cette course.":"S'il est confirmé, il sera enregistré et utilisé pour les prochains parcours de cette course. Il ne changera plus, sauf travaux ou arrêt non desservi."}</div><button class="primary" data-x="yes">✅ Oui, enregistrer ce trajet</button><button data-x="no">❌ Non, ne pas l'enregistrer</button></div>`;
  m.addEventListener("click",e=>{const x=e.target.closest("[data-x]")?.dataset.x;if(!x)return;if(x==="yes"){if(k===2)ss(detKey(t),thinT(S.track));else finishTrack()}m.remove();S.asking=0;doEnd()});document.body.appendChild(m)}
 function autoEnd(){S.endT=null;const t=M.trips[S.tripId];if(S.view!=="trip"||!t||curIdx(t)<t.st.length)return;const k=needSave(t);if(k){askSave(t,k);return}doEnd()}
-function tickClock(){const e=$("#clk");if(e)e.textContent=fmtS(nowSec());if(S.view==="trip")updateEta();
+function tickClock(){const e=$("#clk");if(e)e.textContent=fmtS(nowSec());{const q=fmtS(nowSec());document.querySelectorAll(".nowc").forEach(x=>{x.textContent=q})}if(S.view==="trip")updateEta();
 }
 setInterval(tickClock,1000);
 
@@ -975,6 +980,7 @@ document.addEventListener("click",e=>{
  if(d.tr){S.traffic=S.traffic===d.tr?"":d.tr;const t=M.trips[S.tripId],i=curIdx(t);const k=Math.min(i,t.st.length-1);if(S.traffic&&S.traffic!=="Fluide")S.tags[k]=S.traffic;saveSession();render();return}
  switch(d.a){
   case"settings":settings();break;
+  case"quit":if(confirm("Quitter l'application ?"))quitApp();break;
   case"back":if(S.view==="trip"){saveSession();stopGPS();S.at=null;clearTimeout(S.endT);S.endT=null;S.tripId=null}S.view="home";render();break;
   case"arrive":arrive(null,null,true);break;
   case"saveref":finishTrack();S.refSaved=true;render();break;
