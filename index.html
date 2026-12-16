@@ -107,13 +107,102 @@ body.day .pill.ok{background:#c9f2e3;color:#0b4a38}body.day .pill.late{backgroun
 .prog{height:.5em;background:var(--panel2);border-radius:9px;overflow:hidden}.prog>div{height:100%;background:var(--acc);width:0}
 .pill.atstop{background:#1b6e5a;color:#d7fff0;font-weight:800;border:0}body.day .pill.atstop{background:#c9f2e3;color:#0b4a38}
 .zb4{left:6em}.zb3{left:8.8em}.zb4{padding:0;display:flex;align-items:center;justify-content:center}body.day .rclk{color:#8a5a00}.rclk{display:block;font-variant-numeric:tabular-nums;font-weight:700;font-size:.8em;color:var(--acc);white-space:nowrap}.mtoast{position:absolute;left:50%;top:.5em;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:.3em .7em;border-radius:12px;font-size:.8em;font-weight:700;z-index:5;pointer-events:none;white-space:nowrap}
+.mapbox>.vecmap,.mapbox>.vecmap.maplibregl-map{position:absolute;left:0;top:0;z-index:-1;pointer-events:none;overflow:hidden;flex:none}.vecmap .maplibregl-ctrl-attrib,.vecmap .maplibregl-ctrl-logo{display:none}
 </style>
+<link rel="stylesheet" href="maplibre-gl.css">
 </head>
 <body>
 <div id="app"></div>
 <video id="ns" playsinline muted loop style="position:fixed;width:1px;height:1px;opacity:.01;pointer-events:none;left:0;top:0"></video>
 
 <script src="suivi.js"></script>
+<script src="maplibre-gl.js"></script>
+<script>
+/* ===== Fond de carte OpenFreeMap (données OpenStreetMap, remises à jour chaque semaine) =====
+   - les fichiers de carte sont gardés dans le téléphone (cache "ofm-carte-v1")
+   - une tuile de plus de 30 jours est remplacée par la version du jour dès qu'elle s'affiche avec du réseau
+   - la carte hors ligne téléchargée est rafraîchie toute seule une fois par mois, en Wi-Fi */
+const OFM=(()=>{
+ const HOST="https://tiles.openfreemap.org",STYLE=HOST+"/styles/liberty",TJ=HOST+"/planet",CN="ofm-carte-v1",DAY=864e5,TILE_AGE=30*DAY,JSON_AGE=DAY,PK="ofm.pack";
+ const https=u=>String(u).replace(/^ofm:\/\//,"https://");
+ const key=u=>https(u).split("?")[0].replace(/\/planet\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/,"/planet/_/$1");
+ const online=()=>navigator.onLine!==false;
+ let cP=null;const cache=()=>cP||(cP=(typeof caches!=="undefined"?caches.open(CN):Promise.reject()).catch(()=>null));
+ async function net(url,ms){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(url,{signal:ac.signal,cache:"no-cache",credentials:"omit",mode:"cors"});const b=await r.arrayBuffer();return{st:r.status,ok:r.ok,b,ct:r.headers.get("content-type")||""}}finally{clearTimeout(t)}}
+ const inflight={};
+ function refresh(url,k,c,ms){if(inflight[k])return inflight[k];const p=(async()=>{const o=await net(url,ms);
+   if(o.ok){if(c){try{await c.put(k,new Response(o.b,{status:200,headers:{"content-type":o.ct,"x-ofm-date":String(Date.now())}}))}catch(e){}}return o.b}
+   if(o.st===404||o.st===204)return new ArrayBuffer(0);throw new Error("HTTP "+o.st)})();
+  inflight[k]=p;p.then(()=>{delete inflight[k]},()=>{delete inflight[k]});return p}
+ /* mode : "auto" (affichage) ou "fresh" (téléchargement / mise à jour) */
+ async function get(url,mode){url=https(url);const k=key(url),c=await cache(),isJ=!/\.(pbf|png|webp|jpe?g)$/.test(k),max=isJ?JSON_AGE:TILE_AGE;
+  let hit=null,age=Infinity;if(c){try{hit=await c.match(k);if(hit)age=Date.now()-(+hit.headers.get("x-ofm-date")||0)}catch(e){hit=null}}
+  if(hit&&mode!=="fresh"&&age<max)return hit.arrayBuffer();
+  if(!online()){if(hit)return hit.arrayBuffer();throw new Error("hors ligne")}
+  if(hit&&mode!=="fresh"&&!isJ){refresh(url,k,c,20000).catch(()=>{});return hit.arrayBuffer()}
+  try{return await refresh(url,k,c,isJ?7000:20000)}catch(e){if(hit)return hit.arrayBuffer();throw e}}
+ const toOfm=u=>typeof u==="string"?u.replace(/^https:\/\/tiles\.openfreemap\.org/,"ofm://tiles.openfreemap.org"):u;
+ const dec=new TextDecoder();
+ let reg=false;
+ function register(ml){if(reg||!ml)return;reg=true;
+  ml.addProtocol("ofm",async p=>{const b=await get(p.url,"auto");
+   if(p.type==="json"){const j=JSON.parse(dec.decode(b));if(Array.isArray(j.tiles))j.tiles=j.tiles.map(toOfm);return{data:j}}
+   return{data:b}})}
+ async function rawStyle(mode){return JSON.parse(dec.decode(await get(STYLE,mode)))}
+ async function style(){const j=await rawStyle("auto");
+  j.layers=j.layers.filter(l=>l.type!=="fill-extrusion");
+  for(const s of Object.values(j.sources)){if(s.url)s.url=toOfm(s.url);if(s.tiles)s.tiles=s.tiles.map(toOfm)}
+  j.glyphs=toOfm(j.glyphs);
+  if(typeof j.sprite==="string")j.sprite=toOfm(j.sprite);else if(Array.isArray(j.sprite))j.sprite=j.sprite.map(x=>Object.assign({},x,{url:toOfm(x.url)}));
+  return j}
+ /* Ajoute le fond de carte sous les calques de l'appli (beforeId) ; renvoie true si c'est bon */
+ async function attach(map,beforeId){
+  try{const st=await style();
+   map.setGlyphs(st.glyphs);if(st.sprite)map.setSprite(st.sprite);
+   for(const id in st.sources)if(!map.getSource(id))map.addSource(id,st.sources[id]);
+   const b=beforeId&&map.getLayer(beforeId)?beforeId:undefined;
+   for(const l of st.layers){const L=Object.assign({},l,{id:"ofm_"+l.id});if(!map.getLayer(L.id))map.addLayer(L,b)}
+   return true}catch(e){try{console.warn("Fond OpenFreeMap indisponible",e)}catch(_){}return false}}
+ /* ---- carte hors ligne ---- */
+ function tileXY(la,lo,z){const n=2**z,s=Math.sin(la*Math.PI/180);return[Math.floor((lo+180)/360*n),Math.floor((.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n)]}
+ /* lignes : tableau de parcours, chaque parcours = tableau de [lat,lon] (points rapprochés, ~300 m max) */
+ function tilesFor(lines){const set=new Set();
+  for(const pts of lines)for(const q of pts){if(!q)continue;
+   for(const[z,r]of[[14,1],[13,1],[12,1],[11,0],[10,0]]){const[x,y]=tileXY(q[0],q[1],z);for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++)set.add(z+"/"+(x+a)+"/"+(y+b))}}
+  return[...set]}
+ async function assets(mode){const st=await rawStyle(mode),tj=JSON.parse(dec.decode(await get(TJ,mode)));
+  const fonts=new Set();const walk=v=>{if(Array.isArray(v)){if(v.length&&v.every(x=>typeof x==="string"&&/ /.test(x)))fonts.add(v.join(","));else v.forEach(walk)}};
+  st.layers.forEach(l=>{if(l.layout&&l.layout["text-font"])walk(l.layout["text-font"])});
+  const out=[];for(const f of fonts)for(const r of["0-255","256-511","8192-8447"])out.push(st.glyphs.replace("{fontstack}",f).replace("{range}",r));
+  const sp=typeof st.sprite==="string"?[st.sprite]:(st.sprite||[]).map(x=>x.url);
+  for(const s of sp)for(const e of[".json",".png","@2x.json","@2x.png"])out.push(s+e);
+  return{tpl:(tj.tiles||[])[0],files:out}}
+ function loadPack(){try{return JSON.parse(localStorage.getItem(PK)||"null")}catch(e){return null}}
+ function savePack(p){try{localStorage.setItem(PK,JSON.stringify(p))}catch(e){}}
+ /* Télécharge (ou remet à jour) les tuiles ; prog(fait,total,échecs) ; stop() -> true pour annuler */
+ async function download(tiles,{prog,stop,workers=4,remember=true}={}){
+  if(!online())throw new Error("pas de réseau");
+  const A=await assets("fresh");if(!A.tpl)throw new Error("adresse des tuiles introuvable");
+  const urls=A.files.concat(tiles.map(t=>{const[z,x,y]=t.split("/");return A.tpl.replace("{z}",z).replace("{x}",x).replace("{y}",y)}));
+  let i=0,done=0,bad=0;
+  const w=async()=>{while(i<urls.length&&!(stop&&stop())){const u=urls[i++];let ok=false;for(let a=0;a<2&&!ok;a++){try{await get(u,"fresh");ok=true}catch(e){await new Promise(r=>setTimeout(r,400))}}if(!ok)bad++;done++;if(prog&&(done%10===0||done===urls.length))prog(done,urls.length,bad)}};
+  await Promise.all(Array.from({length:workers},w));
+  const cancelled=!!(stop&&stop());
+  if(remember&&done-bad>0){const old=loadPack(),all=new Set((old&&old.tiles)||[]);tiles.forEach(t=>all.add(t));const arr=[...all].slice(-12000);savePack({t:cancelled?((old&&old.t)||0):Date.now(),tiles:arr})}
+  return{done,bad,total:urls.length,cancelled}}
+ function wifi(){const c=navigator.connection;return!!(c&&(c.type==="wifi"||c.type==="ethernet"))}
+ let auto=false;
+ /* Mise à jour mensuelle automatique, seulement en Wi-Fi */
+ async function autoRefresh(onDone){if(auto)return;const p=loadPack();if(!p||!p.tiles||!p.tiles.length)return;
+  if(Date.now()-(p.t||0)<TILE_AGE||!online()||!wifi())return;
+  auto=true;try{const r=await download(p.tiles,{workers:2,remember:false,stop:()=>!wifi()});
+   if(!r.cancelled&&r.bad<r.total*.2){savePack({t:Date.now(),tiles:p.tiles});if(onDone)onDone(r)}}catch(e){}finally{auto=false}}
+ function startAuto(onDone){const run=()=>autoRefresh(onDone);setTimeout(run,20000);setInterval(run,3*3600*1000);
+  try{const c=navigator.connection;if(c&&c.addEventListener)c.addEventListener("change",()=>setTimeout(run,5000))}catch(e){}addEventListener("online",()=>setTimeout(run,5000))}
+ const ATTR="© OpenFreeMap © OpenMapTiles © OpenStreetMap";
+ return{register,style,attach,tilesFor,download,loadPack,startAuto,autoRefresh,get,key,ATTR,TILE_AGE}
+})();
+</script>
 <script>
 "use strict";
 /* ============ Utilitaires ============ */
@@ -341,7 +430,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="15 déc. 2026 · v20";
+const APP_VER="16 déc. 2026 · v23";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -441,7 +530,7 @@ function settings(){
  <div style="display:flex;gap:.5em"><button data-x="vtest" style="flex:1">🔊 Tester la voix</button><button data-x="vnext" style="flex:1">Changer de voix</button></div><div class="mut">Voix : ${H(vname())}</div>
  <div style="display:flex;gap:.5em"><button data-x="wake" style="flex:1">${Wake.ok()?"Écran allumé : ON":"Garder l'écran allumé"}</button><button data-x="fs" style="flex:1">Plein écran</button></div>
  <div><label>Guidage (virages) – source : ${S.route?S.route.src:"aucune"}</label><button data-x="loc" style="width:100%;margin-bottom:.4em">📍 Localiser les arrêts par leur nom (Internet)</button><div class="mut" id="lcs" style="margin-bottom:.4em"></div><button data-x="osrm" style="width:100%">Calculer l'itinéraire en ligne (trajet en cours)</button><div class="mut" id="osr" style="margin-top:.3em"></div></div>
- <div><label>Hors ligne (sans Internet)</label><button data-x="offl" style="width:100%">📥 Télécharger la carte et les itinéraires de mes lignes</button><button data-x="oflx" id="oflx" style="width:100%;display:none">Annuler le téléchargement</button><div class="mut" id="ofl">${(()=>{const p=sg("bt_pack",null);return p?"Dernier téléchargement : "+new Date(p.t).toLocaleDateString("fr-FR")+" ("+p.n+" tuiles)":"Pas encore téléchargé"})()}</div><div class="mut">À faire une fois avec Internet (Wi‑Fi). Ensuite la carte et le guidage fonctionnent avec le seul GPS.</div></div>
+ <div><label>Hors ligne (sans Internet)</label><button data-x="offl" style="width:100%">📥 Télécharger la carte et les itinéraires de mes lignes</button><button data-x="oflx" id="oflx" style="width:100%;display:none">Annuler le téléchargement</button><div class="mut" id="ofl">${(()=>{const p=sg("bt_pack",null),q=OFM.loadPack();return q&&q.t?"Carte hors ligne à jour du "+new Date(q.t).toLocaleDateString("fr-FR")+" ("+q.tiles.length+" morceaux)":p?"Dernier téléchargement : "+new Date(p.t).toLocaleDateString("fr-FR")+" (ancienne carte : relance le téléchargement)":"Pas encore téléchargé"})()}</div><div class="mut">À faire une fois avec Internet (Wi‑Fi). Ensuite la carte et le guidage fonctionnent avec le seul GPS. La carte (routes, sens uniques, ronds-points) vient d'OpenStreetMap, mise à jour chaque semaine ; elle se rafraîchit toute seule chaque mois en Wi‑Fi.</div></div>
  <div style="display:flex;gap:.5em"><button data-x="tiles" style="flex:1">${S.tiles?"🗺️ Fond de carte : ON":"🗺️ Fond de carte : OFF"}</button></div>
  ${ADM?`<details><summary class="mut">Source du fond de carte</summary><input id="tu" value="${H(S.tileUrl)}"><div class="mut">Adresse de tuiles {z}/{x}/{y}. OpenStreetMap par défaut (usage modéré), sans clé.</div></details>`:""}
  ${Object.keys(S.skip).length?`<button data-x="skipclr">🚧 Réactiver les ${Object.keys(S.skip).length} arrêt(s) non desservi(s)</button>`:""}
@@ -557,6 +646,7 @@ function onFix(p){
 }
 function resync(manual){
  const t=M.trips[S.tripId],p=S.pos;if(!t||!p||p.acc>(manual?150:70))return false;
+ if(!manual&&!tripBegun(t))return false;
  const n=nowSec(),L=t.st.map(x=>stopLL(x[0])),K=[];L.forEach((q,i)=>q&&K.push(i));
  const pr=(a,b)=>{const kx=Math.cos(a[0]*Math.PI/180),ax=a[1]*kx,ay=a[0],bx=b[1]*kx,by=b[0],px=p.lo*kx,py=p.la,dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;let u=l2?((px-ax)*dx+(py-ay)*dy)/l2:0;u=Math.max(0,Math.min(1,u));return dist(p.la,p.lo,ay+u*dy,(ax+u*dx)/kx)};
  let best=null;
@@ -589,7 +679,7 @@ function leaveStop(){
 }
 function autoDetect(){
  if(!S.gps)return;const t=M.trips[S.tripId],p=S.pos;if(!t||!p||p.acc>70)return;
- if(!Object.keys(S.passed).length&&!S.at&&resync(false))return;
+ if(!Object.keys(S.passed).length&&!S.at&&((S.trace&&resyncTrace())||resync(false)))return;
  let ci=curIdx(t);if(ci>=t.st.length){S.at=null;return}
  const rad=45+Math.min(p.acc,25);
  if(S.at){
@@ -701,20 +791,16 @@ async function offlinePack(say2){
    if(p.wp.length<2||navigator.onLine===false){fail++;continue}
    try{const R=await osrmChain(p.wp,null);if(R.eng==="val"){ss(p.key,R);ok++}else fail++}catch(e){fail++}}
   if(S.pack.cancel)return"Annulé.";
-  const set=new Set();
-  for(const p of plan){const r=sg(p.rk,null),o=sg(p.key,null);const useR=r&&r.length>=20&&r.length!==1500;let pts=p.tr?p.tr.pts:useR?r:(o&&o.pts)?o.pts:p.wp;pts=densify(pts,(p.tr||useR||(o&&o.pts))?90:120);
-   for(const z of [14,15,16])for(const q of pts){const[x,y]=tileXY(q[0],q[1],z);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)set.add(z+"/"+(x+dx)+"/"+(y+dy))}}
-  const list=[...set];
-  if(!confirm("Itinéraires : "+ok+"/"+plan.length+" prêts.\nCarte à télécharger : "+list.length+" tuiles (environ "+Math.round(list.length*25/1000)+" Mo). Continuer ?"))return"Annulé.";
-  const urlT=S.tileUrl&&/\{z\}/.test(S.tileUrl)?S.tileUrl:TILE_OSM,cache=await caches.open("monbus-tiles2");let done=0,bad=0,idx=0;
-  const worker=async()=>{while(idx<list.length&&!S.pack.cancel){const q=list[idx++].split("/"),z=+q[0],n=Math.pow(2,z),yy=+q[2];if(yy<0||yy>=n){done++;continue}
-    const u=urlT.replace("{z}",z).replace("{x}",((+q[1]%n)+n)%n).replace("{y}",yy);
-    try{if(!(await cache.match(u))){let r=null;for(let a=0;a<2;a++){try{r=await fetch(u,{mode:"cors",credentials:"omit"});if(r.ok)break}catch(e){r=null}await slp(500)}if(r&&r.ok)await cache.put(u,r);else bad++}}catch(e){bad++}
-    done++;if(done%20===0)say2("Carte : "+done+"/"+list.length+(bad?" ("+bad+" échecs)":""))}};
-  await Promise.all([worker(),worker(),worker(),worker()]);
+   const lines=[];
+   for(const p of plan){const r=sg(p.rk,null),o=sg(p.key,null);const useR=r&&r.length>=20&&r.length!==1500;let pts=p.tr?p.tr.pts:useR?r:(o&&o.pts)?o.pts:p.wp;lines.push(densify(pts,300))}
+   const list=OFM.tilesFor(lines);
+   if(!confirm("Itinéraires : "+ok+"/"+plan.length+" prêts.\nCarte à télécharger : "+list.length+" morceaux (environ "+Math.max(1,Math.round(list.length*30/1000))+" Mo). Continuer ?"))return"Annulé.";
+   say2("Carte : préparation…");
+   const res=await OFM.download(list,{prog:(d,n,b)=>say2("Carte : "+d+"/"+n+(b?" ("+b+" échecs)":"")),stop:()=>S.pack.cancel});
+   const done=res.done,bad=res.bad;
   if(S.pack.cancel)return"Annulé (la partie déjà téléchargée reste disponible).";
   if(done-bad>0)ss("bt_pack",{t:Date.now(),n:done-bad,bad});
-  return"Terminé ✓ Itinéraires "+ok+"/"+plan.length+", "+(done-bad)+" tuiles de carte"+(bad?" ("+bad+" échecs : relance le téléchargement)":"")+"."
+  return"Terminé ✓ Itinéraires "+ok+"/"+plan.length+", "+(done-bad)+" morceaux de carte"+(bad?" ("+bad+" échecs : relance le téléchargement)":"")+". La carte se remettra à jour toute seule chaque mois en Wi‑Fi."
  }finally{S.pack.run=false}
 }
 /* ===== Tracés dessinés à la main (verrouillés) ===== */
@@ -722,11 +808,44 @@ let TR=null;const TRC={};
 async function loadTraces(){try{const r=await fetch("traces.json");if(!r.ok)return;const j=await r.json();if(j&&j.t&&j.p){TR=j;if(S.view==="trip"&&S.tripId){buildRoute();updateMap()}}}catch(e){}}
 function traceOf(id){if(!TR)return null;const k=TR.t[id];if(k==null)return null;if(!TRC[k]){const p=dec6(TR.p[k]);if(p.length<2)return null;const d=densify(p,12);TRC[k]={pts:d,man:manFromTrack(d)}}return TRC[k]}
 async function approach(){const t=M.trips[S.tripId],P=S.pos;if(!t||!P||S.rrBusy||!S.trace)return;const id=S.tripId;S.rrBusy=true;S.rrAt=Date.now();
- try{const R=await valChain([[P.la,P.lo],S.trace[0]],(P.sp||0)>2?S.hd:null);
+ const jk=joinIdx(t);S.joinK=jk;
+ try{const R=await valChain([[P.la,P.lo],S.trace[jk]],(P.sp||0)>2?S.hd:null);
   if(S.tripId!==id||S.view!=="trip")return;
-  S.route=mkRoute(R.pts,R.man,"départ");S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={};S.vOff=false;S.apprDone=1;updateMap();say("Itinéraire vers le départ calculé",true)}
+  S.route=mkRoute(R.pts,R.man,"départ");S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={};S.vOff=false;S.apprDone=1;updateMap();say(jk?"Itinéraire pour rejoindre la ligne calculé":"Itinéraire vers le départ calculé",true)}
  catch(e){S.rrErr=e.message}
  finally{S.rrBusy=false}}
+/* ===== Reprise en cours de parcours : l'appli se raccroche au tracé là où se trouve le bus, sans renvoyer au départ ===== */
+let TSI=null;
+function traceStopIdx(t){const P=S.trace;if(TSI&&TSI.P===P&&TSI.t===t)return TSI.v;const out=[];let from=0;
+ for(const x of t.st){const ll=stopLL(x[0]);if(!ll){out.push(null);continue}
+  let b=1e9,k=-1;for(let i=from;i<P.length;i++){const d=dist(ll[0],ll[1],P[i][0],P[i][1]);if(d<b){b=d;k=i}else if(b<60&&d>b+400)break}
+  if(k>=0&&b<120){out.push(k);from=k}else out.push(null)}
+ TSI={P,t,v:out};return out}
+/* points du tracé près de la position (un par passage) */
+function traceNear(p,lim){const P=S.trace,c=[];let i=0;
+ while(i<P.length){const d=dist(p.la,p.lo,P[i][0],P[i][1]);if(d<lim){let b=d,k=i;while(i+1<P.length){const d2=dist(p.la,p.lo,P[i+1][0],P[i+1][1]);if(d2>=lim)break;i++;if(d2<b){b=d2;k=i}}c.push(k)}i++}
+ return c}
+/* départ de la course commencé (ou presque) : on ne renvoie plus vers le premier arrêt */
+const tripBegun=t=>nowSec()>=t.st[0][2]-120;
+function resyncTrace(){
+ const t=M.trips[S.tripId],p=S.pos;if(!t||!p||!S.trace||p.acc>70)return false;
+ const cand=traceNear(p,50);if(!cand.length)return false;
+ S.apprDone=1;
+ if(S.route&&S.route.src==="départ"){S.route=S.base=S.traceRoute;S.navIdx=null;S.lastNs=null;S.offN=0;S.vs={}}
+ if(!tripBegun(t))return false;
+ const si=traceStopIdx(t),n=nowSec();let best=null;
+ for(const k of cand){let j=si.findIndex(x=>x!=null&&x>=k-3);if(j<0)j=t.st.length;
+  const th=t.st[Math.min(j,t.st.length-1)][1],dt=Math.abs(n-th);if(!best||dt<best.dt)best={k,j,dt}}
+ if(!best||best.j<=0||best.j>=t.st.length)return false;
+ S.navIdx=best.k;S.trI=best.k;
+ const ld=lastDelay(t)??0;for(let q=0;q<best.j;q++)if(S.passed[q]==null)S.passed[q]=Math.min(n,t.st[q][1]+ld*60);
+ S.at=null;S.lastArr=best.j-1;S.lastArrAt=Date.now();saveSession();render();
+ say("Parcours repris. Prochain arrêt : "+(M.stops[t.st[best.j][0]]||{n:""}).n.split(" - ").pop(),true);
+ return true}
+/* point du tracé à rejoindre : le départ avant l'heure, sinon l'arrêt prévu à l'heure actuelle */
+function joinIdx(t){if(!tripBegun(t))return 0;const si=traceStopIdx(t),n=nowSec();
+ for(let j=0;j<t.st.length;j++)if(si[j]!=null&&t.st[j][1]>=n)return si[j];
+ for(let j=t.st.length-1;j>=0;j--)if(si[j]!=null)return si[j];return 0}
 /* Déviation (travaux…) : itinéraire camion calculé depuis la position, le tracé lui-même n'est jamais modifié */
 async function detour(){const t=M.trips[S.tripId],P=S.pos;if(!t||!P||S.rrBusy||!S.trace)return;
  const id=S.tripId,tr=S.trace,cum=S.traceRoute.cum,i0=Math.max(0,Math.min(S.trI||0,tr.length-1));
@@ -825,14 +944,15 @@ function autoReroute(ns){
  if(S.trace){
   const P=S.pos;
   if(S.route===S.traceRoute&&ns&&!ns.off)S.trI=ns.idx;
-  if(S.route&&S.route.src==="départ"&&dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])<100){S.route=S.base=S.traceRoute;S.navIdx=null;S.lastNs=null;S.offN=0;S.trI=0;return}
+  if(S.route&&S.route.src==="départ"&&dist(P.la,P.lo,S.trace[S.joinK||0][0],S.trace[S.joinK||0][1])<100){const k=S.joinK||0;S.route=S.base=S.traceRoute;S.navIdx=k||null;S.lastNs=null;S.offN=0;S.trI=k;if(k&&!Object.keys(S.passed).length)resyncTrace();return}
+  if(S.route&&S.route.src==="départ"&&tripBegun(t)&&traceNear(P,35).length){resyncTrace();updateMap();return}
   if(S.route&&S.route.src==="départ"){if(ns&&ns.off&&now-(S.rrAt||0)>25000)approach();return}
   if(S.route&&S.route.src==="recalcul"){
    let b=1e9,k=-1;for(let i=S.trI||0;i<S.trace.length;i++){const d=dist(P.la,P.lo,S.trace[i][0],S.trace[i][1]);if(d<b){b=d;k=i}}
    if(b<35&&k>=0){S.route=S.base=S.traceRoute;S.navIdx=k;S.trI=k;S.lastNs=null;S.offN=0;S.vs={};say("Retour sur le tracé",true);updateMap();return}
    if(ns&&ns.off&&now-(S.rrAt||0)>25000)detour();return}
   if(S.route===S.traceRoute&&ns&&ns.off&&(Object.keys(S.passed).length||S.apprDone)&&now-(S.rrAt||0)>15000){detour();return}
-  if(!Object.keys(S.passed).length&&!S.apprDone){if(dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])>250){if(now-(S.rrAt||0)>20000)approach()}else S.apprDone=1}
+  if(!Object.keys(S.passed).length&&!S.apprDone){if(traceNear(P,50).length){S.apprDone=1;resyncTrace()}else if(dist(P.la,P.lo,S.trace[0][0],S.trace[0][1])>250){if(now-(S.rrAt||0)>20000)approach()}else S.apprDone=1}
   return}
  const none=!Object.keys(S.passed).length;
  if(none&&!S.apprDone){const f=actStops(t)[0],ll=f&&stopLL(f[0]);
@@ -907,6 +1027,33 @@ function mapHd(ns){const R=S.route;let tg=null;
  if(tg==null&&!S.pos&&R&&R.pts&&R.pts.length>1){let j=1;while(j<R.pts.length-1&&R.cum[j]<35)j++;tg=brg(R.pts[0],R.pts[j])}
  if(tg==null)tg=S.hd||0;
  if(S.ma==null)S.ma=tg;else{const dh=((tg-S.ma+540)%360)-180;S.ma=(S.ma+dh*.3+360)%360}return S.ma}
+/* ===== Fond de carte vectoriel (OpenFreeMap) placé sous le dessin de la carte ===== */
+const VEC={map:null,div:null,failed:false,base:false,w:0,h:0,
+ show(mp,svg){
+  if(this.failed||typeof maplibregl==="undefined"||!window.WebGLRenderingContext)return false;
+  if(!this.div){this.div=document.createElement("div");this.div.className="vecmap"}
+  if(this.div.parentNode!==mp)mp.insertBefore(this.div,mp.firstChild);
+  this.div.style.display="";
+  const a=mp.getBoundingClientRect(),b=svg.getBoundingClientRect();if(!(b.width>0&&b.height>0))return false;
+  const st=this.div.style;st.left=(b.left-a.left-mp.clientLeft)+"px";st.top=(b.top-a.top-mp.clientTop)+"px";st.width=b.width+"px";st.height=b.height+"px";
+  if(!this.map){
+   try{OFM.register(maplibregl);
+    this.map=new maplibregl.Map({container:this.div,interactive:false,attributionControl:false,fadeDuration:0,center:[3.7,50.25],zoom:12,maxZoom:21,
+     style:{version:8,sources:{},layers:[{id:"vbg",type:"background",paint:{"background-color":"#efe9e1"}}]}});
+    this.map.on("error",()=>{});
+    this.map.once("load",()=>{OFM.attach(this.map).then(ok=>{this.base=ok;if(!ok){this.failed=true;this.hide();if(S.view==="trip")updateMap()}})});
+   }catch(e){this.failed=true;this.map=null;return false}
+  }
+  if(Math.abs(b.width-this.w)>.5||Math.abs(b.height-this.h)>.5){this.w=b.width;this.h=b.height;try{this.map.resize()}catch(e){}}
+  return true},
+ hide(){if(this.div)this.div.style.display="none"},
+ sync(cx,cy,sd,ang,ox,oy,VW,VH){if(!this.map)return;
+  const bw=this.w,bh=this.h,u=Math.min(bw/VW,bh/VH),offx=(bw-VW*u)/2,offy=(bh-VH*u)/2;
+  const dx=((bw/2-offx)/u-ox)/sd,dy=((bh/2-offy)/u-oy)/sd,ca=Math.cos(ang*RAD),sa=Math.sin(ang*RAD);
+  const wx=cx+dx*ca+dy*sa,wy=cy-dx*sa+dy*ca;
+  const lon=wx/Z16*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*wy/Z16)))/RAD;
+  try{this.map.jumpTo({center:[lon,lat],zoom:15+Math.log2(sd*u),bearing:-ang})}catch(e){}}
+};
 function updateMap(){
  const svg=$("#msvg"),nv=$("#nav");if(!svg||S.view!=="trip")return;const t=M.trips[S.tripId];if(!t)return;
  const bb=svg.getBoundingClientRect(),VH=220,VW=bb.height>0?Math.max(200,Math.min(700,Math.round(VH*bb.width/bb.height))):320,ci=curIdx(t),col=routeColor(M,t.r),P=S.pos;
@@ -936,8 +1083,12 @@ function updateMap(){
  {const cb=$(".zb4");if(cb){const k=Math.round(ang/3);if(cb._k!==k||cb._n!==!!S.north){cb._k=k;cb._n=!!S.north;cb.title=S.north?"Carte vers le nord (toucher : carte dans le sens de la marche)":"Carte dans le sens de la marche (toucher : nord en haut)";cb.innerHTML=`<svg viewBox="-12 -12 24 24" width="24" height="24"><circle r="11" fill="none" stroke="#0b3d91" stroke-width="1.5"/><g transform="rotate(${ang})"><path d="M0,-10 L4.5,0 L-4.5,0Z" fill="#d32f2f"/><path d="M0,10 L4.5,0 L-4.5,0Z" fill="#37474f"/></g></svg>`}}}
  const ca=Math.cos(ang*RAD),sa=Math.sin(ang*RAD);
  const sc=q=>{const x=(wxf(q[1])-cx)*sd,y=(wyf(q[0])-cy)*sd;return[(ox+x*ca-y*sa).toFixed(1),(oy+x*sa+y*ca).toFixed(1)]};
- let tiles=false;
- if(S.tiles&&S.tileUrl){
+ let tiles=false,vec=false;
+ if(S.tiles&&VEC.show(svg.parentNode,svg)){vec=tiles=true;VEC.sync(cx,cy,sd,ang,ox,oy,VW,VH);if(tl._k){tl.innerHTML="";tl._k=""}}
+ else VEC.hide();
+ {const bg=svg.firstElementChild;if(bg&&bg.tagName==="rect"){const o=vec?"0":"1";if(bg.getAttribute("fill-opacity")!==o)bg.setAttribute("fill-opacity",o)}}
+ if(vec){}
+ else if(S.tiles&&S.tileUrl){
   const off0=navigator.onLine===false,zt=Math.max(off0?14:11,Math.min(off0?16:18,Math.round(16+Math.log2(sd)))),size=256*Math.pow(2,16-zt),r=Math.hypot(VW,VH)/sd/2*1.05,off=fit?0:(oy-VH/2)/sd;
   const key=zt+":"+Math.floor(cx/size)+":"+Math.floor(cy/size)+":"+(fit?1:0);
   if(tl._k!==key){tl._k=key;const rr=r+Math.abs(off)+size;let im="",cnt=0;
@@ -947,20 +1098,20 @@ function updateMap(){
    tl.innerHTML=im}
   tl.setAttribute("transform",`translate(${ox},${oy}) rotate(${ang}) scale(${sd}) translate(${-cx},${-cy})`);tl.setAttribute("opacity",".92");tiles=true;
  }else if(tl._k){tl.innerHTML="";tl._k=""}
- let out="";{const c0=sc([50.24093,3.71210]),c1=sc([50.24093+10.5/111200,3.71210]),rp=Math.hypot(c1[0]-c0[0],c1[1]-c0[1]),w=Math.max(3,rp*.8);if(rp>2&&c0[0]>-80&&c0[0]<VW+80&&c0[1]>-80&&c0[1]<VH+80){out+=`<circle cx="${c0[0]}" cy="${c0[1]}" r="${(rp*.8).toFixed(1)}" fill="#cfe8b0" stroke="#a88a3a" stroke-width="${(w+2).toFixed(1)}"/><circle cx="${c0[0]}" cy="${c0[1]}" r="${(rp*.8).toFixed(1)}" fill="none" stroke="#fdf1b8" stroke-width="${w.toFixed(1)}"/>`}}
+ let out="";
  const line=(arr,st,wd,op,dash)=>arr.length>1?`<polyline fill="none" stroke="${st}" stroke-width="${wd}" opacity="${op}" ${dash?'stroke-dasharray="5 4"':""} stroke-linecap="round" stroke-linejoin="round" points="${arr.map(q=>sc(q).join(",")).join(" ")}"/>`:"";
  if(S.trace&&S.traceRoute&&S.route&&(S.route.src==="départ"||S.route.src==="recalcul")){out+=line(S.trace,"#ffffff",9,.6);out+=line(S.trace,"#2f7df6",5,.8,true)}
  if(S.route&&S.route.src!=="arrêts"){const R=S.route,a=ns&&!ns.off?ns.idx:0;
   out+=line(R.pts.slice(0,a+1),"#6b7a8a",7,.7);
   out+=line(R.pts.slice(a),"#ffffff",11,.95);out+=line(R.pts.slice(a),"#2f7df6",7,1);
  }else{out+=line(SL.filter(Boolean),"#ffffff",9,.9);out+=line(SL.filter(Boolean),col,5,1,true);out+=line(S.track,"#2f7df6",4,1)}
- if(ns&&!ns.off&&ns.man&&S.route&&S.route.pts[ns.man.i]&&ns.dm<1500){const[mx,my]=sc(S.route.pts[ns.man.i]);out+=`<circle cx="${mx}" cy="${my}" r="9" fill="#ff9800" stroke="#fff" stroke-width="2.5"/>`}
+ if(ns&&!ns.off&&ns.man&&S.route&&S.route.src!=="tracé manuel"&&S.route.pts[ns.man.i]&&ns.dm<1500){const[mx,my]=sc(S.route.pts[ns.man.i]);out+=`<circle cx="${mx}" cy="${my}" r="9" fill="#ff9800" stroke="#fff" stroke-width="2.5"/>`}
  SL.forEach((q,i)=>{if(!q)return;const[x,y]=sc(q),cur=i===ci;out+=`<circle cx="${x}" cy="${y}" r="${cur?8:4.5}" fill="${S.passed[i]!=null?col:"#fff"}" stroke="${cur?"#f2c230":"#0f1720"}" stroke-width="${cur?3:1.5}"/>`});
  for(let i=ci;i<=Math.min(ci+2,t.st.length-1);i++){const q=SL[i];if(!q)continue;const[x,y]=sc(q);if(x<0||x>VW||y<0||y>VH)continue;
   const nm=(M.stops[t.st[i][0]]||{n:""}).n.split(" - ").pop().slice(0,22);out+=`<text x="${(+x+10).toFixed(1)}" y="${(+y+3).toFixed(1)}" font-size="${i===ci?11:9}" font-weight="${i===ci?700:500}" fill="#fff" stroke="#0f1720" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${H(nm)}</text>`}
  if(P){const[x,y]=sc([P.la,P.lo]),rot=(fit||S.north)?(S.hd||0):0;out+=`<circle cx="${x}" cy="${y}" r="14" fill="#2f7df6" opacity=".2"/><path d="M0,-12 L9,10 L0,5 L-9,10Z" fill="#fff" stroke="#0b3d91" stroke-width="2" transform="translate(${x},${y}) rotate(${rot})"/>`}
 
- const al=/cartocdn/.test(S.tileUrl||"")?"© OpenStreetMap © CARTO":"© OpenStreetMap";
+ const al=vec?OFM.ATTR:/cartocdn/.test(S.tileUrl||"")?"© OpenStreetMap © CARTO":"© OpenStreetMap";
  ov.innerHTML=out+`<text x="4" y="${VH-4}" font-size="8" fill="#b6c4d2" stroke="#0f1720" stroke-width="2" paint-order="stroke">${S.gps?(P?"📡 ±"+Math.round(P.acc)+" m":"📡 recherche…"):"📡 GPS off"}${tiles?" · "+al:""}</text>`;
 }
 
@@ -1025,6 +1176,7 @@ window.addEventListener("beforeunload",saveSession);
  }
  render();loadTraces();
  Wake.on();if(S.view==="trip"&&S.gps)startGPS();
+ try{OFM.startAuto()}catch(e){}
 })();
 if("serviceWorker" in navigator&&/^https?:/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 </script>
