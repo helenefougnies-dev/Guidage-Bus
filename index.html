@@ -430,7 +430,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="16 déc. 2026 · v23";
+const APP_VER="17 déc. 2026 · v24";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
@@ -622,7 +622,7 @@ let gpsId=null;
 function startGPS(){
  if(!navigator.geolocation){S.gpsErr="GPS indisponible";gpsStatus();return}
  if(gpsId!=null)return;
- gpsId=navigator.geolocation.watchPosition(onFix,er=>{S.gpsErr=er.code===1?"refusée (autorise la localisation)":"en attente…";gpsStatus()},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ gpsId=navigator.geolocation.watchPosition(onFix,er=>{S.gpsErr=er.code===1?"refusée : autorise la position pour ce site (cadenas de l'adresse) et active la localisation du téléphone":er.code===2?"position indisponible : active la localisation du téléphone":"en attente…";gpsStatus()},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
 }
 let lastFixAt=0;
 function restartGPS(){if(!S.gps||S.view!=="trip")return;stopGPS();startGPS()}
@@ -1014,7 +1014,7 @@ function voiceNav(ns,t,ci){
   else say(what.charAt(0).toUpperCase()+what.slice(1),true)}
 }
 function navHTML(ns,t,ci){
- if(!S.pos)return`<div class="nv w">Recherche du GPS…</div>`;
+ if(!S.pos)return`<div class="nv w">Recherche du GPS…${S.gpsErr?`<small>${H(S.gpsErr)}</small>`:""}</div>`;
  if(!S.route||S.route.src==="arrêts"||(ns&&ns.off)){const nx=t&&t.st[ci],ll=nx&&stopLL(nx[0]);
   const sm=(!S.route||S.route.src==="arrêts")?`<small>${navigator.onLine===false?"Hors ligne : tracé routier non calculé":(S.osrmErr?"Tracé routier indisponible ("+H(S.osrmErr)+") – nouvel essai…":"Calcul du tracé routier…")}</small>`:"";
   return`<div class="nv">${arrowSVG("S",34)}<div><b>${ll?fd(dist(S.pos.la,S.pos.lo,ll[0],ll[1])):""}</b><span>${nx?H((M.stops[nx[0]]||{n:""}).n.split(" - ").pop()):"Terminus"}</span>${sm}</div></div>`}
