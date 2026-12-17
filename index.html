@@ -366,7 +366,7 @@ const Wake={wl:null,vid:false,want:false,
 };
 function paintWake(){const e=$("#wk");if(e)e.innerHTML='<span class="dot '+(Wake.ok()?"on":"")+'"></span>'+(Wake.ok()?"Écran allumé":"Écran non verrouillé ?")}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Wake.want)Wake.on()});
-document.addEventListener("pointerdown",()=>{if(Wake.want&&!Wake.ok())Wake.on();goFull()},{passive:true});document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setTimeout(goFull,300)});
+document.addEventListener("pointerdown",()=>{if(Wake.want&&!Wake.ok())Wake.on()},{passive:true});
 setInterval(()=>{if(Wake.want&&!Wake.ok())Wake.on()},20000);
 function goFull(){if(window.__quit)return;try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
 
@@ -430,7 +430,7 @@ function dClass(d){return d>=-1&&d<=5?"ok":(d===-2||(d>=6&&d<=8))?"late":"vlate"
 function dTxt(d){return (d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function lastDelay(t){for(let i=t.st.length-1;i>=0;i--)if(S.passed[i]!=null)return dmin(S.passed[i],t.st[i][2]);return null}
 
-const APP_VER="17 déc. 2026 · v28";
+const APP_VER="17 déc. 2026 · v29";
 const courseOf=(id,t)=>String(t&&t.code||String(id).replace(/^mine:/,"").split("-").slice(1).join("-")||"");
 function tripView(){
  const t=M.trips[S.tripId];if(!t){S.view="home";render();return}
